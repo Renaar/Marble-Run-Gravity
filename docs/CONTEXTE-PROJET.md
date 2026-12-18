@@ -297,12 +297,12 @@ workflow n'a pas le droit de créer le site Pages par l'API.
 ### 4.5 Tests
 
 **`tests/run-tests.js`** (Playwright, Chromium headless, `node tests/run-tests.js`)
-contient 12 tests de bout en bout : écran titre et retour 🏠, démo du mode
+contient 17 tests de bout en bout : écran titre et retour 🏠, démo du mode
 créatif (toutes les billes au panier), points qui montent, formule de valeur,
 achat du distributeur, bille attrapée qui ne vaut rien, achat et revente
 exacts, déblocage dans l'ordre, sauvegardes indépendantes, nouvelle partie,
 agrandissement qui garde les positions relatives, limite de 30 billes et
-double-clic. Avant ce mode, la vérification se faisait avec des scripts
+double-clic, et 5 tests sur la cloche révisée. Avant ce mode, la vérification se faisait avec des scripts
 ponctuels non versionnés.
 Ils ont confirmé que : la démo met 6 billes sur 6 au panier, l'aiguillage
 alterne bien, le convoyeur (et son miroir), le booster, la tige, les portails
@@ -425,4 +425,5 @@ Rien de ce qui suit n'est décidé. C'est la matière à explorer avec l'auteur.
 | `3dfb2f4` | Couleur unique par bille, traces de trajectoire et bouton d'effacement |
 | `3c0cbc2` | Ce document de contexte |
 | `af7cf56` | Aimant entre les pièces, palette au doigt (branche `claude/aimant-palette`) + correctifs |
-| (suivant) | Écran titre, mode incrémental (`js/incremental.js`), tests Playwright |
+| `428ab20` | Écran titre, mode incrémental (`js/incremental.js`), tests Playwright |
+| (suivant) | Cloche du mode incrémental révisée après un test en classe (multiplicateur plafonné, prix doublés à partir de la demi-lune) |

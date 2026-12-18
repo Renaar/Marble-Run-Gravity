@@ -23,6 +23,8 @@ L'écran titre propose deux modes (le bouton 🏠 sauvegarde et y revient) :
   lanceurs, valeur des billes, panier, billes dorées, niveaux de pièces
   (supports bronze → argent → or) et agrandissements de l'aire de jeu.
   Une bille attrapée à la main ne rapporte plus rien. Pas de gains hors ligne.
+  La cloche multiplie la valeur (×1,15) seulement si la bille la fait
+  vraiment sonner ; 3 cloches au plus, à 120 px l'une de l'autre.
   Règles et équilibrage : [`docs/MODE-INCREMENTAL.md`](docs/MODE-INCREMENTAL.md) ;
   toutes les valeurs sont dans l'objet `ECO` de `js/incremental.js`.
 

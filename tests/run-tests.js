@@ -240,13 +240,13 @@ test('nouvelle partie (avec confirmation)', async (page) => {
 
 test('un agrandissement garde les pièces en place les unes par rapport aux autres', async (page) => {
   await enterIncremental(page);
-  await page.evaluate(() => { app.incr.s.points = 10000; game.playing = false; game.marbles = []; game.spawnMarble(300, 100); });
+  await page.evaluate(() => { app.incr.s.points = 20000; game.playing = false; game.marbles = []; game.spawnMarble(300, 100); });
   const before = await page.evaluate(() => game.elements.map(e => [e.x, e.y]).concat([[game.marbles[0].x, game.marbles[0].y]]));
   await page.click('#btnShop');
   await page.click('button[data-up="stage"]');
   const after = await page.evaluate(() => game.elements.map(e => [e.x, e.y]).concat([[game.marbles[0].x, game.marbles[0].y]]));
   const w = await page.evaluate(() => [game.worldW, game.worldH, app.incr.s.points]);
-  assert(w[0] === 900 && w[1] === 535 && w[2] === 2000, 'taille / prix : ' + w);
+  assert(w[0] === 900 && w[1] === 535 && w[2] === 4000, 'taille / prix : ' + w);
   for (let i = 0; i < before.length; i++) {
     const dx = after[i][0] - before[i][0], dy = after[i][1] - before[i][1];
     assert(Math.abs(dx - 90) < 1e-9 && Math.abs(dy - 53.5) < 1e-9, 'décalage ' + i + ' : ' + dx + ', ' + dy);
@@ -265,6 +265,106 @@ test('au plus 30 billes ; double-clic : une bille par lanceur', async (page) => 
   await page.mouse.dblclick(at.x, at.y);
   const r = await page.evaluate(() => game.marbles.map(m => [Math.round(m.x), Math.round(m.y)]));
   assert(r.length === 1 && r[0][1] < 120, 'double-clic : ' + JSON.stringify(r));
+});
+
+/* ---------------- cloche (après le test en classe) ---------------- */
+
+test('cloche : 5 cloches empilées ne comptent qu\'une fois par bille', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => {
+    game.playing = false; game.marbles = [];
+    for (let i = 0; i < 5; i++) { const el = game.addElement('cloche', 360 + i * 3, 150); el.bought = true; }
+    window.tm = game.spawnMarble(366, 110, 0, 300);
+    game.playing = true;
+  });
+  await page.waitForTimeout(250);
+  const r = await page.evaluate(() => { game.playing = false; return { rung: tm.bells.size, value: app.incr.valueOf(tm) }; });
+  assert(r.rung === 5, 'cloches sonnées : ' + r.rung);
+  assert(Math.abs(r.value - 1.15) < 1e-9, 'valeur : ' + r.value + ' (attendu 1,15)');  const lv3 = await page.evaluate(() => { app.incr.s.levels.cloche = 3; return app.incr.valueOf(tm); });
+  assert(Math.abs(lv3 - 1.3) < 1e-9, 'niveau 3 : ' + lv3 + ' (attendu 1,30)');
+});
+
+test('cloche : une bille lente qui la traverse ne prend pas le multiplicateur', async (page) => {
+  await enterIncremental(page);
+  /* rail plat qui passe dans le capteur de la cloche (centre du capteur : 560, 160) */
+  await page.evaluate(() => {
+    game.playing = false; game.marbles = [];
+    game.addElement('cloche', 560, 150).bought = true;
+    game.addElement('rail', 560, 172, 0);
+    window.slow = game.spawnMarble(525, 160, 60, 0);
+    window.minD = 1e9;
+    game.playing = true;
+  });
+  for (let i = 0; i < 30; i++) {
+    await page.waitForTimeout(50);
+    await page.evaluate(() => { minD = Math.min(minD, Math.hypot(slow.x - 560, slow.y - 160)); });
+  }
+  const r = await page.evaluate(() => ({ minD, speed: Math.hypot(slow.vx, slow.vy), rung: slow.bells.size,
+    value: app.incr.valueOf(slow), x: slow.x }));
+  assert(r.minD < 5, 'la bille lente n\'a pas traversé le capteur : ' + JSON.stringify(r));
+  assert(r.rung === 0 && r.value === 1, 'bille lente comptée : ' + JSON.stringify(r));
+  /* témoin : la même bille, rapide, la fait sonner */
+  await page.evaluate(() => { game.marbles = []; window.fast = game.spawnMarble(525, 160, 300, 0); });
+  await page.waitForTimeout(300);
+  const f = await page.evaluate(() => ({ rung: fast.bells.size, value: app.incr.valueOf(fast) }));
+  assert(f.rung === 1 && Math.abs(f.value - 1.15) < 1e-9, 'bille rapide : ' + JSON.stringify(f));
+});
+
+test('cloche : 3 au plus (la 4e est refusée), prix ×4', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { const I = app.incr; I.s.points = 1e6; I.unlock('virage'); I.unlock('escalier');
+    I.unlock('cloche'); I.s.points = 1e6; game.playing = false; });
+  for (const [x, y] of [[150, 330], [300, 330], [450, 330]]) await dragCard(page, 'cloche', x, y);
+  let r = await page.evaluate(() => ({ n: app.incr.count('cloche'), pts: app.incr.s.points }));
+  assert(r.n === 3 && r.pts === 1e6 - 900 - 3600 - 14400, '3 cloches : ' + JSON.stringify(r));
+  await dragCard(page, 'cloche', 620, 120);
+  r = await page.evaluate(() => ({ n: game.elements.filter(e => e.type === 'cloche').length, pts: app.incr.s.points }));
+  assert(r.n === 3 && r.pts === 1e6 - 18900, '4e cloche : ' + JSON.stringify(r));
+});
+
+test('cloche : pas à moins de 120 px d\'une autre (rouge pendant le glisser)', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { const I = app.incr; I.s.points = 1e6; I.unlock('virage'); I.unlock('escalier');
+    I.unlock('cloche'); I.s.points = 10000; game.playing = false; });
+  await dragCard(page, 'cloche', 300, 330);
+  /* deuxième cloche glissée à 60 px : rouge pendant le glisser, puis refusée */
+  const card = await page.locator('.card[data-type="cloche"]').boundingBox();
+  const to = await pagePoint(page, 360, 330);
+  await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  const during = await page.evaluate(() => ({ invalid: !!game.selected.invalid, zones: (game.dragZones || []).length }));
+  await page.mouse.up();
+  const after = await page.evaluate(() => ({ n: game.elements.filter(e => e.type === 'cloche').length, pts: app.incr.s.points }));
+  assert(during.invalid && during.zones === 1, 'pendant le glisser : ' + JSON.stringify(during));
+  assert(after.n === 1 && after.pts === 10000 - 900, 'après : ' + JSON.stringify(after));
+  /* déplacer une cloche trop près : elle revient à sa place */
+  await dragCard(page, 'cloche', 500, 330);
+  const from = await pagePoint(page, 500, 330), near = await pagePoint(page, 380, 330);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(near.x, near.y, { steps: 6 });
+  await page.mouse.up();
+  const pos = await page.evaluate(() => game.elements.filter(e => e.type === 'cloche').map(e => [Math.round(e.x), Math.round(e.y)]));
+  assert(JSON.stringify(pos) === '[[300,330],[500,330]]', 'déplacement refusé : ' + JSON.stringify(pos));
+});
+
+test('cloche : une ancienne sauvegarde rembourse les cloches à l\'ancien prix', async (page) => {
+  await page.evaluate(() => {
+    const s = Incremental.fresh();
+    delete s.eco;
+    s.points = 0;
+    s.unlocked = ['tige', 'virage', 'escalier', 'cloche'];
+    for (let i = 0; i < 5; i++) s.layout.push(['cloche', 300 + i * 4, 300, 0, 0, 0]);
+    localStorage.setItem('marblerun.incr.v1', JSON.stringify(s));
+  });
+  await page.reload();
+  await page.click('#btnIncrContinue');
+  const r = await page.evaluate(() => ({ n: game.elements.filter(e => e.type === 'cloche').length,
+    pts: app.incr.s.points, eco: app.incr.s.eco }));
+  let exp = 0;
+  for (let k = 0; k < 5; k++) exp += Math.ceil(360 * Math.pow(1.15, k));
+  assert(r.n === 0 && r.pts === exp && r.eco === 2, 'migration : ' + JSON.stringify(r) + ' (attendu ' + exp + ')');
 });
 
 /* ---------------------------------------------------------------- */

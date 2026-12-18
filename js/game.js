@@ -255,6 +255,7 @@ class Game {
       trail: [],
       touched: new Map(),        // id de pièce -> type, une entrée par pièce touchée
       portalPairs: new Set(),    // paires de portails déjà empruntées
+      bells: new Map(),          // id de cloche -> centre, cloches sonnées par la bille
     };
     this.marbles.push(m);
     if (this.onSpawn) this.onSpawn(m);
@@ -595,15 +596,20 @@ class Game {
       const sensor = DEFS[el.type].bellSensor;
       if (!sensor) continue;
       const c = localToWorld(el, sensor, 0);
-      /* contact : toute bille dans le capteur, même pendant que la
+      /* contact : une bille compte si elle fait vraiment sonner la cloche
+         (même condition de vitesse que le son), même pendant que la
          cloche sonne encore pour une autre bille */
       for (const m of this.marbles) {
-        if (Math.hypot(m.x - c.x, m.y - c.y) < sensor.r + m.r) this.touch(m, el);
+        if (Math.hypot(m.x - c.x, m.y - c.y) < sensor.r + m.r &&
+            Math.hypot(m.vx, m.vy) > BELL_RING_SPEED) {
+          this.touch(m, el);
+          if (!m.bells.has(el.id)) m.bells.set(el.id, { x: el.x, y: el.y });
+        }
       }
       if (el.ring > 0) continue;
       for (const m of this.marbles) {
         if (Math.hypot(m.x - c.x, m.y - c.y) < sensor.r + m.r &&
-            Math.hypot(m.vx, m.vy) > 100) {
+            Math.hypot(m.vx, m.vy) > BELL_RING_SPEED) {
           el.ring = 0.5;
           el.dings = (el.dings || 0) + 1;
           SFX.ding();
@@ -738,16 +744,38 @@ class Game {
     /* éléments (les supports prennent la teinte du niveau du type :
        bronze, argent, or) */
     const baseMount = COL.mount, baseEdge = COL.mountEdge;
+
+    /* zones interdites autour des autres cloches pendant un glisser */
+    if (this.dragZones) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(192,57,43,0.08)';
+      ctx.strokeStyle = 'rgba(192,57,43,0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 5]);
+      for (const z of this.dragZones) {
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.r, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (const el of this.elements) {
       const tier = TIER_COLORS[this.levels[el.type] || 0];
-      if (tier) { COL.mount = tier.mount; COL.mountEdge = tier.edge; }
+      let saved = null;
+      if (el.invalid) {
+        saved = Object.assign({}, COL);
+        Object.assign(COL, INVALID_COLORS);
+      } else if (tier) { COL.mount = tier.mount; COL.mountEdge = tier.edge; }
       ctx.save();
       ctx.translate(el.x, el.y);
       ctx.rotate(el.angle);
       if (el.flip) ctx.scale(-1, 1);
       DEFS[el.type].draw(ctx, el);
       ctx.restore();
-      if (tier) { COL.mount = baseMount; COL.mountEdge = baseEdge; }
+      if (saved) Object.assign(COL, saved);
+      else if (tier) { COL.mount = baseMount; COL.mountEdge = baseEdge; }
 
       if (el === this.selected) {
         ctx.save();
@@ -882,6 +910,15 @@ class Game {
     return null;
   }
 }
+
+/* vitesse minimale d'une bille pour faire sonner une cloche (px/s) */
+const BELL_RING_SPEED = 100;
+
+/* pièce dont la pose est refusée (mode incrémental) : dessinée en rouge */
+const INVALID_COLORS = {
+  rail: '#c0392b', railHi: '#e06655', orange: '#d9473a', orangeHi: '#f08a7f',
+  orangeDark: '#922b21', mount: '#f2b8b0', mountEdge: '#c0392b', gold: '#e5533f', goldDark: '#9b2a1d',
+};
 
 /* teinte des supports selon le niveau d'un type (0 : teinte d'origine) */
 const TIER_COLORS = [
