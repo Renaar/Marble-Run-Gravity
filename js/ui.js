@@ -18,6 +18,7 @@ function setupUI(game) {
     lastX: 0, lastY: 0,
     lastT: 0,
     onBoard: false,    // dernier point connu au-dessus du plateau ?
+    pointerId: null,   // seul ce pointeur (doigt, souris) pilote le glisser
   };
 
   /* carte de la palette touchée au doigt, en attente : on ne sait pas
@@ -144,11 +145,20 @@ function setupUI(game) {
     const el = game.addElement(type, -500, -500);
     game.selected = el;
     drag.mode = 'new';
+    drag.pointerId = e.pointerId;
     drag.el = el;
     drag.offX = 0;
     drag.offY = 0;
     moveDraggedElement(e);
   }
+
+  /* pendant qu'une pièce sort de la palette, le navigateur ne doit pas
+     se mettre à la faire défiler (sinon pointercancel la poserait trop
+     tôt). Écouteur non passif sur #palette : Safari ignore preventDefault
+     sur les écouteurs tactiles passifs par défaut de window et document. */
+  document.getElementById('palette').addEventListener('touchmove', (e) => {
+    if (drag.mode === 'new') e.preventDefault();
+  }, { passive: false });
 
   /* au doigt : un geste horizontal sort la pièce, un geste vertical
      fait défiler la palette (le navigateur s'en charge, puis envoie
@@ -167,7 +177,7 @@ function setupUI(game) {
 
   window.addEventListener('pointercancel', (e) => {
     if (pending && e.pointerId === pending.id) pending = null;
-    if (drag.mode) endDrag(null);
+    if (drag.mode && e.pointerId === drag.pointerId) endDrag(null);
   });
 
   /* ---------------- helpers ---------------- */
@@ -224,6 +234,7 @@ function setupUI(game) {
     const marble = game.hitTestMarble(p.x, p.y);
     if (marble) {
       drag.mode = 'marble';
+      drag.pointerId = e.pointerId;
       drag.marble = marble;
       marble.held = true;
       marble.vx = 0; marble.vy = 0;
@@ -238,6 +249,7 @@ function setupUI(game) {
     if (el) {
       game.selected = el;
       drag.mode = 'move';
+      drag.pointerId = e.pointerId;
       drag.el = el;
       drag.offX = p.x - el.x;
       drag.offY = p.y - el.y;
@@ -250,7 +262,7 @@ function setupUI(game) {
   });
 
   window.addEventListener('pointermove', (e) => {
-    if (!drag.mode) return;
+    if (!drag.mode || e.pointerId !== drag.pointerId) return;   // autre doigt : ignoré
     if (drag.mode === 'new' || drag.mode === 'move') {
       moveDraggedElement(e);
     } else if (drag.mode === 'marble') {
@@ -268,7 +280,7 @@ function setupUI(game) {
 
   window.addEventListener('pointerup', (e) => {
     if (pending && e.pointerId === pending.id) pending = null;   // simple toucher
-    if (!drag.mode) return;
+    if (!drag.mode || e.pointerId !== drag.pointerId) return;
     endDrag(e);
   });
 
@@ -283,6 +295,7 @@ function setupUI(game) {
       drag.marble.held = false;
     }
     drag.mode = null;
+    drag.pointerId = null;
     drag.el = null;
     drag.marble = null;
     game.snapDrag = null;
