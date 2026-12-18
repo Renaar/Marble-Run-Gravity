@@ -88,7 +88,9 @@ Le jeu a deux modes, choisis sur un écran titre (bouton 🏠 pour y revenir) :
   selon les pièces touchées en chemin ; on achète des pièces, on les débloque
   dans l'ordre et on achète des améliorations (distributeur, lanceurs, valeur
   des billes, panier, billes dorées, niveaux de pièces, agrandissements de
-  l'aire de jeu de 720 × 428 à 1280 × 760). Sauvegarde séparée
+  l'aire de jeu de 720 × 428 à 1280 × 760). Objectif final : remplir la
+  piscine à billes (fin à 750 M points gagnés), avec 16 haut-faits qui
+  débloquent des styles décoratifs. Sauvegarde séparée
   `marblerun.incr.v1`.
 
 Le reste de cette section décrit surtout le mode créatif.
@@ -297,12 +299,12 @@ workflow n'a pas le droit de créer le site Pages par l'API.
 ### 4.5 Tests
 
 **`tests/run-tests.js`** (Playwright, Chromium headless, `node tests/run-tests.js`)
-contient 17 tests de bout en bout : écran titre et retour 🏠, démo du mode
+contient 23 tests de bout en bout : écran titre et retour 🏠, démo du mode
 créatif (toutes les billes au panier), points qui montent, formule de valeur,
 achat du distributeur, bille attrapée qui ne vaut rien, achat et revente
 exacts, déblocage dans l'ordre, sauvegardes indépendantes, nouvelle partie,
 agrandissement qui garde les positions relatives, limite de 30 billes et
-double-clic, et 5 tests sur la cloche révisée. Avant ce mode, la vérification se faisait avec des scripts
+double-clic, 5 tests sur la cloche révisée et 6 sur la piscine et les haut-faits. Avant ce mode, la vérification se faisait avec des scripts
 ponctuels non versionnés.
 Ils ont confirmé que : la démo met 6 billes sur 6 au panier, l'aiguillage
 alterne bien, le convoyeur (et son miroir), le booster, la tige, les portails
@@ -426,4 +428,5 @@ Rien de ce qui suit n'est décidé. C'est la matière à explorer avec l'auteur.
 | `3c0cbc2` | Ce document de contexte |
 | `af7cf56` | Aimant entre les pièces, palette au doigt (branche `claude/aimant-palette`) + correctifs |
 | `428ab20` | Écran titre, mode incrémental (`js/incremental.js`), tests Playwright |
-| (suivant) | Cloche du mode incrémental révisée après un test en classe (multiplicateur plafonné, prix doublés à partir de la demi-lune) |
+| `76213c6` | Cloche du mode incrémental révisée après un test en classe (multiplicateur plafonné, prix doublés à partir de la demi-lune) |
+| (suivant) | Objectif final « piscine à billes » (fin à 750 M), 16 haut-faits et styles décoratifs, variété affichée au panier |

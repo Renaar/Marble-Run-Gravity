@@ -349,22 +349,158 @@ test('cloche : pas à moins de 120 px d\'une autre (rouge pendant le glisser)', 
   assert(JSON.stringify(pos) === '[[300,330],[500,330]]', 'déplacement refusé : ' + JSON.stringify(pos));
 });
 
-test('cloche : une ancienne sauvegarde rembourse les cloches à l\'ancien prix', async (page) => {
+test('ancienne sauvegarde : cloches remboursées à l\'ancien prix, fin réévaluée', async (page) => {
   await page.evaluate(() => {
     const s = Incremental.fresh();
     delete s.eco;
     s.points = 0;
     s.unlocked = ['tige', 'virage', 'escalier', 'cloche'];
     for (let i = 0; i < 5; i++) s.layout.push(['cloche', 300 + i * 4, 300, 0, 0, 0]);
+    s.stats.finished = true;                    // ancienne fin (déblocage du portail)
     localStorage.setItem('marblerun.incr.v1', JSON.stringify(s));
   });
   await page.reload();
   await page.click('#btnIncrContinue');
   const r = await page.evaluate(() => ({ n: game.elements.filter(e => e.type === 'cloche').length,
-    pts: app.incr.s.points, eco: app.incr.s.eco }));
+    pts: app.incr.s.points, eco: app.incr.s.eco, fin: app.incr.s.stats.finished }));
   let exp = 0;
   for (let k = 0; k < 5; k++) exp += Math.ceil(360 * Math.pow(1.15, k));
-  assert(r.n === 0 && r.pts === exp && r.eco === 2, 'migration : ' + JSON.stringify(r) + ' (attendu ' + exp + ')');
+  assert(r.n === 0 && r.pts === exp && r.eco === 3 && !r.fin, 'migration : ' + JSON.stringify(r) + ' (attendu ' + exp + ')');
+});
+
+/* ---------------- piscine à billes et haut-faits ---------------- */
+
+/* pose une bille juste au-dessus du panier de départ et attend l'encaissement */
+async function cashOne(page, setup) {
+  await page.evaluate((setup) => {
+    game.playing = true;
+    const m = game.spawnMarble(600, 330);
+    if (setup) new Function('m', setup)(m);
+  }, setup || '');
+  await page.waitForTimeout(1300);
+}
+
+test('piscine : le cumul ne baisse pas après un achat', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { game.marbles = []; app.incr.s.points = 1000; app.incr.s.stats.earned = 500; });
+  await page.click('#btnShop');
+  await page.click('button[data-up="distributeur"]');
+  await page.click('button[data-up="bille"]');
+  await dragCard(page, 'tige', 300, 330);
+  let r = await page.evaluate(() => ({ pts: app.incr.s.points, earned: app.incr.s.stats.earned, pool: app.incr.poolTotal() }));
+  assert(r.pts === 1000 - 40 - 25 - 8 && r.earned === 500 && r.pool === 500, 'après achats : ' + JSON.stringify(r));
+  await page.evaluate(() => { game.selected = game.elements.find(e => e.type === 'tige'); });
+  await page.keyboard.press('Delete');                       // revente : le cumul ne bouge pas non plus
+  r = await page.evaluate(() => ({ earned: app.incr.s.stats.earned }));
+  assert(r.earned === 500, 'après revente : ' + JSON.stringify(r));
+  await page.evaluate(() => { game.marbles = []; app.incr.s.upg.distributeur = 0; });
+  await cashOne(page);
+  r = await page.evaluate(() => ({ earned: app.incr.s.stats.earned, idx: app.incr.poolIndex(),
+    gauge: document.getElementById('poolGauge').style.width }));
+  assert(r.earned === 502 && r.idx === 1, 'encaissement : ' + JSON.stringify(r));
+});
+
+test('piscine : la boîte est terminée quand la piscine olympique est pleine (750 M)', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => {
+    const I = app.incr;
+    game.marbles = [];
+    I.s.points = 1e10;
+    for (const t of UNLOCK_ORDER.slice(1)) I.unlock(t);      // débloquer le portail ne termine plus la boîte
+    document.getElementById('modal').hidden = true;
+    I.s.upg.bille = 3;
+    I.s.stats.earned = 750e6 - 5;
+    I.s.poolSeen = I.poolIndex();
+  });
+  let r = await page.evaluate(() => ({ fin: app.incr.s.stats.finished, unlocked: app.incr.isUnlocked('portail') }));
+  assert(r.unlocked && !r.fin, 'fin au déblocage du portail : ' + JSON.stringify(r));
+  await cashOne(page);                                         // 750 M − 2 : pas encore
+  r = await page.evaluate(() => ({ fin: app.incr.s.stats.finished, earned: app.incr.s.stats.earned }));
+  assert(!r.fin && r.earned === 750e6 - 2, 'avant 750 M : ' + JSON.stringify(r));
+  await cashOne(page);                                         // 750 M + 1 : terminé
+  r = await page.evaluate(() => ({ fin: app.incr.s.stats.finished, idx: app.incr.poolIndex(),
+    modal: !document.getElementById('modal').hidden && document.querySelector('#modal h3').textContent }));
+  assert(r.fin && r.idx === 8 && r.modal === '📦 Boîte terminée !', 'à 750 M : ' + JSON.stringify(r));
+});
+
+test('haut-faits : un haut-fait n\'est accordé qu\'une fois', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => {
+    game.marbles = [];
+    window.granted = [];
+    const prev = app.incr.onAchievement;
+    app.incr.onAchievement = (d) => { granted.push(d.id); prev(d); };
+  });
+  await cashOne(page, 'm.golden = true;');
+  await cashOne(page, 'm.golden = true;');
+  const r = await page.evaluate(() => ({ granted, ach: Object.keys(app.incr.s.ach), count: document.getElementById('achCount').textContent }));
+  assert(JSON.stringify(r.granted) === '["or"]' && JSON.stringify(r.ach) === '["or"]', 'accordés : ' + JSON.stringify(r));
+  assert(r.count === '1 / 16', 'compteur : ' + r.count);
+  /* la récompense (trace dorée) se choisit dans la fenêtre 🏆, les autres restent verrouillées */
+  await page.click('#btnAch');
+  assert(await page.isDisabled('button[data-style="ball:agate"]'), 'style verrouillé sélectionnable');
+  await page.click('button[data-style="trail:doree"]');
+  const st = await page.evaluate(() => [app.incr.s.style.trail, !!game.trailHook]);
+  assert(st[0] === 'doree' && st[1], 'style choisi : ' + st);
+  /* sauvegardé : toujours là après un aller-retour par l'écran titre */
+  await page.click('#achClose');
+  await page.click('#btnHome');
+  await page.click('#btnIncrContinue');
+  const again = await page.evaluate(() => [Object.keys(app.incr.s.ach).join(), app.incr.s.style.trail]);
+  assert(again[0] === 'or' && again[1] === 'doree', 'après reprise : ' + again);
+});
+
+test('haut-faits : une bille attrapée à la main n\'en déclenche aucun', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { game.playing = false; game.marbles = []; app.incr.s.stats.streak = 49; game.spawnMarble(560, 300); });
+  const at = await pagePoint(page, 560, 300);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 10, at.y - 5, { steps: 3 });
+  await page.mouse.up();
+  /* on lui donne tout ce qui déclencherait un haut-fait */
+  await page.evaluate(() => {
+    const m = game.marbles[0];
+    let id = 1000;
+    for (const t of UNLOCK_ORDER) m.touched.set(id++, t);
+    for (let i = 0; i < 10; i++) m.touched.set(id++, 'tige');
+    for (let i = 0; i < 3; i++) m.bells.set(id++, { x: i * 200, y: 0 });
+    m.golden = true;
+    m.born = -100;
+    m.y = m.originY - 200;                         // plus haut que son départ
+  });
+  await page.evaluate(() => { game.playing = true; });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { const m = game.marbles[0]; m.x = 600; m.y = 330; m.vx = 0; m.vy = 0; });
+  await page.waitForTimeout(1300);
+  const r = await page.evaluate(() => ({ ach: Object.keys(app.incr.s.ach), streak: app.incr.s.stats.streak, left: game.marbles.length }));
+  assert(r.left === 0, 'bille non encaissée : ' + JSON.stringify(r));
+  assert(r.ach.length === 0 && r.streak === 49, 'haut-faits : ' + JSON.stringify(r));
+});
+
+test('haut-faits : série « zéro perte » remise à zéro par une bille perdue', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { game.marbles = []; app.incr.s.stats.streak = 48; });
+  await cashOne(page);
+  let r = await page.evaluate(() => app.incr.s.stats.streak);
+  assert(r === 49, 'série : ' + r);
+  await page.evaluate(() => { game.spawnMarble(-200, 100); });   // hors du plateau : perdue
+  await page.waitForTimeout(200);
+  r = await page.evaluate(() => app.incr.s.stats.streak);
+  assert(r === 0, 'après une perte : ' + r);
+});
+
+test('variété visible au panier : « +N ×1,15 🌈 »', async (page) => {
+  await enterIncremental(page);
+  const r = await page.evaluate(() => {
+    const I = app.incr;
+    const m = { touched: new Map([[1, 'tige']]), portalPairs: new Set(), bells: new Map() };
+    const one = I.cashText(m, I.valueOf(m));
+    m.touched.set(2, 'virage');
+    const two = I.cashText(m, I.valueOf(m));
+    return [one, two];
+  });
+  assert(r[0] === '+2' && r[1] === '+4,6 ×1,15 🌈', 'textes : ' + JSON.stringify(r));
 });
 
 /* ---------------------------------------------------------------- */

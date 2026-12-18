@@ -14,7 +14,7 @@
 
 const ECO = {
   saveKey: 'marblerun.incr.v1',
-  ecoVersion: 2,               // 2 : cloche plafonnée (cf. migrate)
+  ecoVersion: 3,               // 2 : cloche plafonnée ; 3 : fin = piscine olympique (cf. migrate)
   startPoints: 30,
   maxMarbles: 30,              // billes simultanées (fluidité sur iPad)
   varietyBonus: 0.15,          // +15 % par type distinct au-delà du premier
@@ -66,6 +66,33 @@ const ECO = {
     bille:        { base: 25, growth: 2.3 },                // B + 1
     panier:       { base: 16000, growth: 15, max: 5 },
     doree:        { base: 110000, growth: 2.6, max: 8, chance: 0.03, mult: 10, after: 'bumper' },
+  },
+
+  /* piscine à billes (objectif final) : chaque point encaissé y verse une
+     bille. cap : total cumulé qui remplit le contenant (≈ 300 billes / L).
+     La boîte est terminée quand le dernier contenant est plein. */
+  pool: [
+    { id: 'verre',      icon: '🥛', name: 'Verre',              cap: 75,          litres: '0,25 L' },
+    { id: 'seau',       icon: '🪣', name: 'Seau',               cap: 3000,        litres: '10 L' },
+    { id: 'baignoire',  icon: '🛁', name: 'Baignoire',          cap: 45000,       litres: '150 L' },
+    { id: 'jacuzzi',    icon: '♨️', name: 'Jacuzzi',            cap: 300000,      litres: '1 000 L' },
+    { id: 'gonflable',  icon: '🛟', name: 'Piscine gonflable',  cap: 2400000,     litres: '8 m³' },
+    { id: 'jardin',     icon: '🏡', name: 'Piscine de jardin',  cap: 15000000,    litres: '50 m³' },
+    { id: 'municipale', icon: '🏊', name: 'Piscine municipale', cap: 120000000,   litres: '400 m³' },
+    { id: 'olympique',  icon: '🏅', name: 'Piscine olympique',  cap: 750000000,   litres: '2 500 m³' },
+  ],
+
+  /* seuils des haut-faits (textes et récompenses : js/achievements.js) */
+  ach: {
+    collector: [5, 9, 13],        // types à valeur touchés par une bille encaissée
+    chime: 3,                     // cloches sonnées par une même bille
+    pachinko: 10,                 // tiges touchées par une bille
+    jackpot: [1e3, 1e6, 1e9],     // valeur d'une bille au panier
+    factory: [1e4, 1e6, 1e8],     // rendement par minute
+    streak: 50,                   // billes de suite au panier
+    coasterMargin: 10,            // px au-dessus du point d'apparition
+    voyage: 30,                   // s entre l'apparition et le panier
+    jam: 30,                      // billes en même temps sur le plateau
   },
 
   /* départ : posés et offerts (6e champ = 1), dans l'aire 720 × 428 */
@@ -127,6 +154,8 @@ class Incremental {
     this.saveTimer = null;
     this.autoSaveClock = 0;
     this.onFinished = null;    // callback UI : boîte terminée
+    this.onAchievement = null; // callback UI : haut-fait obtenu (définition)
+    this.onPoolFull = null;    // callback UI : contenant plein (index)
   }
 
   /* ---------------- partie : création, sauvegarde ---------------- */
@@ -141,7 +170,10 @@ class Incremental {
       upg: { distributeur: 0, lanceurs: 0, bille: 1, panier: 0, doree: 0 },
       stage: 0,
       layout: ECO.start.map(row => row.slice()),
-      stats: { time: 0, best: 0, bestRate: 0, earned: 0, finished: false },
+      stats: { time: 0, best: 0, bestRate: 0, earned: 0, finished: false, streak: 0 },
+      poolSeen: 0,                 // dernier contenant montré dans la fenêtre 🏊
+      ach: {},                     // haut-faits obtenus : id -> temps de jeu
+      style: { ball: 'classique', trail: 'classique' },
     };
   }
 
@@ -156,6 +188,8 @@ class Incremental {
         upg: Object.assign(f.upg, s.upg),
         stats: Object.assign(f.stats, s.stats),
         levels: s.levels || {},
+        ach: s.ach || {},
+        style: Object.assign(f.style, s.style),
         eco: s.eco || 1,                       // sauvegarde d'avant la version 2
       });
     } catch (err) {
@@ -195,25 +229,50 @@ class Incremental {
     g.onSpawn = (m) => this.onSpawn(m);
     g.onCash = (m) => this.cash(m);
     g.labelOf = (m) => formatPoints(this.valueOf(m), true);
+    g.onLost = (m) => this.onLost(m);
+    g.cashText = (m, v) => this.cashText(m, v);
+    this.applyStyle();
+  }
+
+  /* styles décoratifs choisis dans la fenêtre 🏆 (aucun effet sur les points) */
+  applyStyle() {
+    const g = this.game, st = this.s.style;
+    const ball = BALL_STYLES[st.ball];
+    g.drawMarbleHook = ball ? (ctx, m) => (m.golden || m.tainted ? false : ball(ctx, m)) : null;
+    const trail = TRAIL_STYLES[st.trail];
+    g.trailHook = trail ? (ctx, pts, color) => { ctx.save(); trail(ctx, pts, color); ctx.restore(); } : null;
   }
 
   /* sauvegarde d'avant la cloche plafonnée : les cloches sont retirées et
      remboursées à l'ancien prix (360 × 1,15^n), pour ne pas pouvoir les
      revendre au nouveau prix (×4 par exemplaire) */
   migrate() {
-    if ((this.s.eco || 1) >= ECO.ecoVersion) return;
+    const eco = this.s.eco || 1;
+    if (eco >= ECO.ecoVersion) return;
+    if (eco < 2) this.migrateBells();
+    /* version 3 : la boîte n'est plus terminée au déblocage du portail,
+       mais quand la piscine olympique est pleine */
+    if (eco < 3) {
+      const st = this.s.stats;
+      st.finished = this.poolTotal() >= ECO.pool[ECO.pool.length - 1].cap;
+      if (!st.finished) delete st.finishTime;
+      this.s.poolSeen = this.poolIndex();
+    }
+    this.s.eco = ECO.ecoVersion;
+    this.save();
+  }
+
+  migrateBells() {
     const bells = this.game.elements.filter(e => e.type === 'cloche' && e.bought);
     let refund = 0;
     for (let k = 0; k < bells.length; k++) refund += Math.ceil(360 * Math.pow(1.15, k));
     for (const el of bells) this.game.removeElement(el);
     this.s.points += refund;
-    this.s.eco = ECO.ecoVersion;
     if (bells.length) {
       this.migrated = bells.length + ' cloche' + (bells.length > 1 ? 's' : '') +
         ' remboursée' + (bells.length > 1 ? 's' : '') + ' (⭐ ' + formatPoints(refund) +
         ') : la cloche est devenue un multiplicateur, 3 au plus.';
     }
-    this.save();
   }
 
   detach() {
@@ -222,6 +281,10 @@ class Incremental {
     g.onSpawn = null;
     g.onCash = null;
     g.labelOf = null;
+    g.onLost = null;
+    g.cashText = null;
+    g.drawMarbleHook = null;
+    g.trailHook = null;
     g.levels = {};
     g.maxMarbles = MAX_MARBLES;
   }
@@ -229,6 +292,7 @@ class Incremental {
   /* ---------------- billes ---------------- */
 
   onSpawn(m) {
+    m.born = this.s.stats.time;
     const d = this.s.upg.doree;
     if (d > 0 && Math.random() < ECO.upgrades.doree.chance * d) {
       m.golden = true;
@@ -269,6 +333,21 @@ class Incremental {
     return p.mult + p.levelStep * level;
   }
 
+  varietyOf(nTypes) { return 1 + ECO.varietyBonus * Math.max(0, nTypes - 1); }
+
+  /* types de pièces à valeur touchés (additives seulement : bonus de variété) */
+  additiveTypes(m) {
+    const types = new Set();
+    for (const type of m.touched.values()) if (ECO.pieces[type] && ECO.pieces[type].a) types.add(type);
+    return types;
+  }
+
+  /* texte du gain au panier, avec le bonus de variété dès qu'il dépasse ×1 */
+  cashText(m, v) {
+    const k = this.varietyOf(this.additiveTypes(m).size);
+    return '+' + formatPoints(v, true) + (v > 0 && k > 1 ? ' ×' + fmtMult(k) + ' 🌈' : '');
+  }
+
   /* V = (B + Σ a × 1,5^niv) × Π mult × (1 + 0,15 × (types − 1)) × 1,5^panier × 10 si dorée */
   valueOf(m) {
     if (m.tainted) return 0;
@@ -286,7 +365,7 @@ class Incremental {
     }
     mult *= this.bellMult(m);
     mult *= Math.pow(ECO.pieces.portail.mult, m.portalPairs.size);
-    const variety = 1 + ECO.varietyBonus * Math.max(0, types.size - 1);
+    const variety = this.varietyOf(types.size);
     return (this.s.upg.bille + sum) * mult * variety *
       Math.pow(ECO.basketMult, this.s.upg.panier) *
       (m.golden ? ECO.upgrades.doree.mult : 1);
@@ -295,11 +374,102 @@ class Incremental {
   cash(m) {
     const v = this.valueOf(m);
     const st = this.s.stats;
+    const before = this.poolIndex();
     this.s.points += v;
-    st.earned += v;
+    st.earned += v;                 // cumul : jamais diminué par les achats
     if (v > st.best) st.best = v;
     this.events.push({ t: st.time, v });
+    if (!m.tainted) {
+      st.streak = (st.streak || 0) + 1;
+      this.checkCashAchievements(m, v);
+    }
+    this.checkPool(before);
     return v;
+  }
+
+  /* bille perdue (sortie du plateau, retirée) sans être encaissée */
+  onLost(m) {
+    if (!m.tainted) this.s.stats.streak = 0;
+  }
+
+  /* ---------------- piscine ---------------- */
+
+  poolTotal() { return Math.floor(this.s.stats.earned + 1e-6); }
+
+  /* index du contenant en cours (ECO.pool.length quand tout est plein) */
+  poolIndex() {
+    const t = this.poolTotal();
+    let i = 0;
+    while (i < ECO.pool.length && t >= ECO.pool[i].cap) i++;
+    return i;
+  }
+
+  checkPool(before) {
+    const now = this.poolIndex();
+    if (now <= before) return;
+    for (let i = before; i < now; i++) if (this.onPoolFull) this.onPoolFull(i);
+    if (now >= ECO.pool.length && !this.s.stats.finished) {
+      this.s.stats.finished = true;
+      this.s.stats.finishTime = this.s.stats.time;
+      this.save();
+      if (this.onFinished) setTimeout(() => this.onFinished(), 900);
+    }
+  }
+
+  /* ---------------- haut-faits ---------------- */
+
+  /* accorde un haut-fait une seule fois ; renvoie true s'il est nouveau */
+  grant(id) {
+    if (this.s.ach[id] !== undefined) return false;
+    const def = ACHIEVEMENTS.find(a => a.id === id);
+    if (!def) return false;
+    this.s.ach[id] = Math.round(this.s.stats.time);
+    if (this.onAchievement) this.onAchievement(def);
+    this.scheduleSave();
+    return true;
+  }
+
+  /* types à valeur touchés (cloche : seulement si elle a sonné) */
+  valueTypes(m) {
+    const types = new Set();
+    for (const type of m.touched.values()) if (ECO.pieces[type]) types.add(type);
+    return types;
+  }
+
+  /* pendant le trajet d'une bille (appelé régulièrement) */
+  checkFlightAchievements(m) {
+    if (m.tainted) return;
+    const A = ECO.ach;
+    if (m.bells.size >= A.chime) this.grant('carillon');
+    let tiges = 0;
+    for (const type of m.touched.values()) if (type === 'tige') tiges++;
+    if (tiges >= A.pachinko) this.grant('pachinko');
+    if (m.y < m.originY - A.coasterMargin) this.grant('russes');
+  }
+
+  checkCashAchievements(m, v) {
+    const A = ECO.ach;
+    this.checkFlightAchievements(m);
+    const n = this.valueTypes(m).size;
+    A.collector.forEach((k, i) => { if (n >= k) this.grant('coll' + (i + 1)); });
+    A.jackpot.forEach((k, i) => { if (v >= k) this.grant('lot' + (i + 1)); });
+    if (this.s.stats.streak >= A.streak) this.grant('zero');
+    if (m.born !== undefined && this.s.stats.time - m.born > A.voyage) this.grant('voyage');
+    if (m.golden) this.grant('or');
+  }
+
+  /* style débloqué ? (classique : toujours) */
+  styleUnlocked(kind, name) {
+    if (name === 'classique') return true;
+    return ACHIEVEMENTS.some(a => a.reward[0] === kind && a.reward[1] === name && this.s.ach[a.id] !== undefined);
+  }
+
+  setStyle(kind, name) {
+    if (!this.styleUnlocked(kind, name)) return false;
+    this.s.style[kind] = name;
+    this.applyStyle();
+    this.scheduleSave();
+    return true;
   }
 
   /* ---------------- boucle ---------------- */
@@ -329,6 +499,17 @@ class Incremental {
     for (const e of this.events) sum += e.v;
     this.rate = sum * 60 / ECO.rateWindow;
     if (st.time >= ECO.rateWindow && this.rate > st.bestRate) st.bestRate = this.rate;
+
+    /* haut-faits suivis en continu (billes attrapées exclues) */
+    const A = ECO.ach;
+    A.factory.forEach((k, i) => { if (this.rate >= k) this.grant('usine' + (i + 1)); });
+    let clean = 0;
+    for (const m of this.game.marbles) {
+      if (m.tainted) continue;
+      clean++;
+      if (!m.scored) this.checkFlightAchievements(m);
+    }
+    if (clean >= A.jam) this.grant('bouchon');
 
     this.autoSaveClock += dt;
     if (this.autoSaveClock > 5) { this.autoSaveClock = 0; this.save(); }
@@ -492,11 +673,6 @@ class Incremental {
     this.s.unlocked.push(type);
     SFX.unlock();
     toast('Nouvelle pièce : ' + DEFS[type].label + ' !');
-    if (type === UNLOCK_ORDER[UNLOCK_ORDER.length - 1] && !this.s.stats.finished) {
-      this.s.stats.finished = true;
-      this.s.stats.finishTime = this.s.stats.time;
-      if (this.onFinished) setTimeout(() => this.onFinished(), 700);
-    }
     this.save();
     return true;
   }
@@ -647,6 +823,24 @@ class IncrementalUI {
       });
     }
 
+    this.btnPool = document.getElementById('btnPool');
+    this.poolGauge = document.getElementById('poolGauge');
+    this.btnAch = document.getElementById('btnAch');
+    this.achCount = document.getElementById('achCount');
+    this.achPanel = document.getElementById('achPanel');
+    this.poolView = new PoolView();
+    this.btnPool.addEventListener('click', () => { SFX.ensure(); this.togglePool(); });
+    document.getElementById('poolClose').addEventListener('click', () => this.togglePool(false));
+    this.btnAch.addEventListener('click', () => { SFX.ensure(); this.toggleAch(); });
+    document.getElementById('achClose').addEventListener('click', () => this.toggleAch(false));
+    this.achPanel.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-style]');
+      if (!b || !this.incr) return;
+      const [kind, name] = b.dataset.style.split(':');
+      if (this.incr.setStyle(kind, name)) { SFX.click(); this.renderAch(); } else SFX.refuse();
+    });
+    window.addEventListener('resize', () => { if (this.poolView.isOpen) this.poolView.resize(); });
+
     this.btnShop.addEventListener('click', () => { SFX.ensure(); this.toggleShop(); });
     document.getElementById('shopClose').addEventListener('click', () => this.toggleShop(false));
     this.shopList.addEventListener('click', (e) => {
@@ -672,9 +866,25 @@ class IncrementalUI {
     h.onGrabMarble = (m) => incr.taint(m);
     h.onDropRequest = () => incr.game.dropFromLaunchers();
     incr.onFinished = () => this.showFinished();
+    incr.onAchievement = (def) => {
+      SFX.unlock();
+      toast('🏆 Haut-fait : ' + def.name + ' ! Nouveau style dans 🏆.', true);
+      this.btnAch.classList.add('ready');
+      this.updateBadges();
+      if (!this.achPanel.hidden) this.renderAch();
+    };
+    incr.onPoolFull = (i) => {
+      const c = ECO.pool[i], next = ECO.pool[i + 1];
+      SFX.score();
+      toast(c.icon + ' ' + c.name + ' plein !' + (next ? ' Place au contenant suivant : ' + next.icon + ' ' + next.name + '.' : ''), true);
+      this.btnPool.classList.add('ready');
+    };
     this.lastPts = this.lastRate = null;
     this.shopSig = '';
-    this.toggleShop(false);
+    this.closePanels();
+    this.btnPool.classList.toggle('ready', (incr.s.poolSeen || 0) < Math.min(incr.poolIndex(), ECO.pool.length - 1));
+    this.btnAch.classList.remove('ready');
+    this.updateBadges();
     this.refreshCards();
     if (incr.migrated) { toast(incr.migrated); incr.migrated = null; }
   }
@@ -683,7 +893,7 @@ class IncrementalUI {
     const h = this.ui.hooks;
     for (const k of Object.keys(h)) h[k] = null;
     this.incr = null;
-    this.toggleShop(false);
+    this.closePanels();
     /* palette du mode créatif : toutes les cartes, sans prix */
     for (const card of Object.values(this.ui.cardEls)) {
       card.hidden = false;
@@ -705,6 +915,8 @@ class IncrementalUI {
     const r = formatPoints(incr.rate) + ' / min';
     if (r !== this.lastRate) { this.rateEl.textContent = '📈 ' + r; this.lastRate = r; }
     this.refreshCards();
+    this.updateBadges();
+    if (this.poolView.isOpen) this.poolView.renderLadder();
     const rows = incr.upgradeRows();
     this.btnShop.classList.toggle('ready', rows.some(row => row.can));
     if (!this.shop.hidden) this.renderShop(false, rows);
@@ -767,8 +979,75 @@ class IncrementalUI {
 
   toggleShop(open) {
     const show = open === undefined ? this.shop.hidden : open;
+    if (show) this.closePanels();
     this.shop.hidden = !show;
     if (show) this.renderShop(true);
+  }
+
+  closePanels() {
+    this.shop.hidden = true;
+    this.poolView.close();
+    this.achPanel.hidden = true;
+  }
+
+  /* mini-jauge 🏊 et compteur 🏆 de la barre du haut */
+  updateBadges() {
+    const incr = this.incr;
+    const idx = incr.poolIndex();
+    const c = ECO.pool[Math.min(idx, ECO.pool.length - 1)];
+    const frac = idx >= ECO.pool.length ? 1 : incr.poolTotal() / c.cap;
+    const w = (Math.min(1, frac) * 100).toFixed(1) + '%';
+    if (this.poolGauge.style.width !== w) this.poolGauge.style.width = w;
+    this.btnPool.title = c.name + ' : ' + Math.floor(Math.min(1, frac) * 100) + ' %';
+    const n = Object.keys(incr.s.ach).length + ' / ' + ACHIEVEMENTS.length;
+    if (this.achCount.textContent !== n) this.achCount.textContent = n;
+  }
+
+  togglePool(open) {
+    const show = open === undefined ? !this.poolView.isOpen : open;
+    if (show) {
+      this.closePanels();
+      this.btnPool.classList.remove('ready');
+      this.poolView.open(this.incr);
+      this.incr.scheduleSave();
+    } else this.poolView.close();
+  }
+
+  toggleAch(open) {
+    const show = open === undefined ? this.achPanel.hidden : open;
+    if (show) {
+      this.closePanels();
+      this.btnAch.classList.remove('ready');
+      this.renderAch();
+    }
+    this.achPanel.hidden = !show;
+  }
+
+  renderAch() {
+    const incr = this.incr, s = incr.s;
+    const list = ACHIEVEMENTS.map(a => {
+      const got = s.ach[a.id] !== undefined;
+      const hidden = a.secret && !got;
+      const reward = STYLE_NAMES[a.reward[0]][a.reward[1]];
+      return '<li class="' + (got ? 'got' : '') + '">' +
+        '<span class="aico">' + (hidden ? '❔' : a.icon) + '</span>' +
+        '<span class="atxt"><b>' + (hidden ? '???' : a.name) + '</b>' +
+        '<small>' + (hidden ? 'Haut-fait secret' : a.desc) + '</small>' +
+        '<small class="arew">' + (hidden ? '' : (a.reward[0] === 'ball' ? '🔵 Bille ' : '〰️ Trace ') + '« ' + reward + ' »') + '</small></span>' +
+        '<span class="astate">' + (got ? '✔' : '') + '</span></li>';
+    }).join('');
+    const picker = (kind, title) => '<div class="stylerow"><h4>' + title + '</h4><div class="stylebtns">' +
+      Object.keys(STYLE_NAMES[kind]).map(name => {
+        const ok = incr.styleUnlocked(kind, name), on = s.style[kind] === name;
+        const src = ACHIEVEMENTS.find(a => a.reward[0] === kind && a.reward[1] === name);
+        const tip = ok ? '' : ' title="À débloquer : ' + (src && src.secret && s.ach[src.id] === undefined ? '???' : src ? src.name : '') + '"';
+        return '<button class="sbtn' + (on ? ' on' : '') + (ok ? '' : ' locked') + '" data-style="' + kind + ':' + name + '"' + tip +
+          (ok ? '' : ' disabled') + '>' + (ok ? '' : '🔒 ') + STYLE_NAMES[kind][name] + '</button>';
+      }).join('') + '</div></div>';
+    document.getElementById('achBody').innerHTML =
+      '<p class="muted">Chaque haut-fait débloque un style de bille ou de trace. Les styles sont décoratifs : ils ne changent pas les points.</p>' +
+      picker('ball', 'Style des billes') + picker('trail', 'Style des traces (case « Traces »)') +
+      '<ul class="achlist">' + list + '</ul>';
   }
 
   renderShop(force, rows) {
@@ -792,7 +1071,8 @@ class IncrementalUI {
   showFinished() {
     const st = this.incr.s.stats;
     showModal('📦 Boîte terminée !',
-      '<p>Tu as débloqué toutes les pièces. Bravo !</p>' +
+      '<p>🏅 La piscine olympique est pleine : <b>' + formatPoints(ECO.pool[ECO.pool.length - 1].cap) +
+      ' billes</b>. Bravo !</p>' +
       '<ul class="stats">' +
       '<li>⏱ Temps de jeu : <b>' + formatDuration(st.finishTime || st.time) + '</b></li>' +
       '<li>🔵 Meilleure bille : <b>⭐ ' + formatPoints(st.best, true) + '</b></li>' +

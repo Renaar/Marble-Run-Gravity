@@ -27,6 +27,8 @@
   <button id="btnClearAll" class="btn danger only-creatif" title="Vider entièrement le plateau">Tout effacer</button>
   <button id="btnMute" class="btn" title="Activer / couper le son">🔊</button>
   <button id="btnShop" class="btn only-incr" title="Acheter des améliorations">🛒 Améliorations</button>
+  <button id="btnPool" class="btn only-incr" title="La piscine à billes">🏊 <span class="gauge"><i id="poolGauge"></i></span></button>
+  <button id="btnAch" class="btn only-incr" title="Haut-faits et styles">🏆 <span id="achCount">0 / 16</span></button>
   <div id="incrStats" class="only-incr">
     <b id="ptsVal" title="Tes points">⭐ 0</b>
     <span id="rateVal" title="Points gagnés pendant la dernière minute">📈 0 / min</span>
@@ -49,6 +51,18 @@
     <div id="shop" hidden>
       <div id="shophead"><h3>🛒 Améliorations</h3><button id="shopClose" class="btn" title="Fermer">✕</button></div>
       <div id="shopList"></div>
+    </div>
+    <div id="pool" class="panel" hidden>
+      <div class="panelhead"><h3>🏊 La piscine à billes</h3><button id="poolClose" class="btn" title="Fermer">✕</button></div>
+      <p class="panelnote">Chaque point encaissé verse une bille. Remplis la piscine olympique pour terminer la boîte !</p>
+      <div class="poolbody">
+        <div class="poolstage"><canvas id="poolCanvas"></canvas><div id="poolCaption"></div></div>
+        <ol id="poolLadder"></ol>
+      </div>
+    </div>
+    <div id="achPanel" class="panel" hidden>
+      <div class="panelhead"><h3>🏆 Haut-faits</h3><button id="achClose" class="btn" title="Fermer">✕</button></div>
+      <div id="achBody"></div>
     </div>
     <div id="selpanel" hidden>
       <button data-act="rotl" title="Pivoter à gauche (Maj+R)">⟲</button>
@@ -90,6 +104,8 @@
 
 <script src="js/elements.js"></script>
 <script src="js/game.js"></script>
+<script src="js/achievements.js"></script>
+<script src="js/pool.js"></script>
 <script src="js/incremental.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>

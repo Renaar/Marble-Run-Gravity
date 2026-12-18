@@ -25,6 +25,10 @@ L'écran titre propose deux modes (le bouton 🏠 sauvegarde et y revient) :
   Une bille attrapée à la main ne rapporte plus rien. Pas de gains hors ligne.
   La cloche multiplie la valeur (×1,15) seulement si la bille la fait
   vraiment sonner ; 3 cloches au plus, à 120 px l'une de l'autre.
+  **Objectif final : la piscine à billes 🏊** : chaque point gagné y verse une
+  bille, du verre à la piscine olympique (750 millions) qui termine la boîte.
+  **16 haut-faits 🏆** débloquent des styles de billes et de traces
+  (décoratifs, sans effet sur les points).
   Règles et équilibrage : [`docs/MODE-INCREMENTAL.md`](docs/MODE-INCREMENTAL.md) ;
   toutes les valeurs sont dans l'objet `ECO` de `js/incremental.js`.
 
@@ -109,6 +113,8 @@ css/style.css   Habillage de l'interface
 js/elements.js  Banque d'éléments : géométrie de collision + dessin
 js/game.js      Moteur : physique, rendu, sons, score
 js/incremental.js  Mode incrémental : économie (ECO), règles, boutique
+js/pool.js      Mode incrémental : piscine à billes (dessin, fenêtre 🏊)
+js/achievements.js Mode incrémental : haut-faits et styles décoratifs
 js/ui.js        Palette, glisser-déposer, clavier, sélection
 js/main.js      Écran titre, modes, parcours démo, sauvegardes, boucle de jeu
 tests/run-tests.js  Tests de bout en bout (Playwright)
