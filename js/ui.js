@@ -14,6 +14,9 @@ function setupUI(game) {
   const hooks = {
     canDrag: null,       // (type) -> bool : la carte peut-elle sortir ?
     onPlaced: null,      // (élément posé) -> bool : achat accepté ?
+    placementOk: null,   // (élément) -> bool : peut-il rester à cet endroit ?
+    placementZones: null, // (élément) -> [{x, y, r}] : zones interdites à afficher
+    onPlacementRefused: null, // (élément) : message après un refus
     onDelete: null,      // (élément) : revente à la place de la suppression
     onCardClick: null,   // (type) : toucher simple sur une carte
     onGrabMarble: null,  // (bille) : bille attrapée à la main
@@ -230,6 +233,20 @@ function setupUI(game) {
     drag.el.x = clampToWorld(p.x - drag.offX, 10, game.worldW - 10);
     drag.el.y = clampToWorld(p.y - drag.offY, 10, game.worldH - 10);
     applySnap(drag.el, e.altKey || !drag.onBoard);   // Alt : sans aimant
+    checkPlacement(drag.el);
+  }
+
+  /* règles de pose du mode (ex. : cloches trop proches) : la pièce
+     passe en rouge tant que l'endroit est interdit */
+  function checkPlacement(el) {
+    el.invalid = !!(hooks.placementOk && !hooks.placementOk(el));
+    game.dragZones = hooks.placementZones ? hooks.placementZones(el) : null;
+  }
+
+  function placementRefused(el) {
+    el.invalid = false;
+    SFX.refuse();
+    if (hooks.onPlacementRefused) hooks.onPlacementRefused(el);
   }
 
   /* ---------------- souris sur le plateau ---------------- */
@@ -282,6 +299,9 @@ function setupUI(game) {
       drag.el = el;
       drag.offX = p.x - el.x;
       drag.offY = p.y - el.y;
+      drag.startX = el.x;
+      drag.startY = el.y;
+      drag.startAngle = el.angle;
       drag.onBoard = true;
       canvas.classList.add('grabbing');
       canvas.setPointerCapture(e.pointerId);
@@ -317,8 +337,16 @@ function setupUI(game) {
     const onBoard = e ? pointerOnBoard(e) : drag.onBoard;
     if (drag.mode === 'new' && !onBoard) {
       game.removeElement(drag.el);          // lâché hors du plateau : annulé
+    } else if (drag.mode === 'new' && drag.el.invalid) {
+      placementRefused(drag.el);
+      game.removeElement(drag.el);          // endroit interdit
     } else if (drag.mode === 'new' && hooks.onPlaced && !hooks.onPlaced(drag.el)) {
       game.removeElement(drag.el);          // achat refusé
+    } else if (drag.mode === 'move' && drag.el.invalid) {
+      placementRefused(drag.el);            // retour à l'emplacement d'origine
+      drag.el.x = drag.startX;
+      drag.el.y = drag.startY;
+      drag.el.angle = drag.startAngle;
     } else if (drag.mode === 'new' || drag.mode === 'move') {
       SFX.click();
       game.edited();
@@ -331,6 +359,7 @@ function setupUI(game) {
     drag.marble = null;
     game.snapDrag = null;
     game.snapTarget = null;
+    game.dragZones = null;
     canvas.classList.remove('grabbing');
   }
 
@@ -372,10 +401,16 @@ function setupUI(game) {
         game.selected = null;
       } else if (key.startsWith('arrow')) {
         const d = e.shiftKey ? 10 : 2;
+        const x0 = el.x, y0 = el.y;
         if (key === 'arrowleft') el.x -= d;
         if (key === 'arrowright') el.x += d;
         if (key === 'arrowup') el.y -= d;
         if (key === 'arrowdown') el.y += d;
+        if (hooks.placementOk && !hooks.placementOk(el)) {
+          el.x = x0;
+          el.y = y0;
+          placementRefused(el);
+        }
         game.edited();
         e.preventDefault();
       }

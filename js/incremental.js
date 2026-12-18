@@ -14,6 +14,7 @@
 
 const ECO = {
   saveKey: 'marblerun.incr.v1',
+  ecoVersion: 2,               // 2 : cloche plafonnée (cf. migrate)
   startPoints: 30,
   maxMarbles: 30,              // billes simultanées (fluidité sur iPad)
   varietyBonus: 0.15,          // +15 % par type distinct au-delà du premier
@@ -24,28 +25,32 @@ const ECO = {
   /* aires de jeu successives (même format que le plateau créatif) */
   stages: [
     { w: 720,  h: 428 },
-    { w: 900,  h: 535,  price: 8000 },
-    { w: 1100, h: 654,  price: 150000 },
-    { w: 1280, h: 760,  price: 2000000 },
+    { w: 900,  h: 535,  price: 16000 },
+    { w: 1100, h: 654,  price: 300000 },
+    { w: 1280, h: 760,  price: 4000000 },
   ],
 
   /* pièces à valeur, DANS L'ORDRE DE DÉBLOCAGE (chaque type exige le
      précédent). a : valeur ajoutée ; mult : multiplicateur ; max : nombre
-     maximal d'exemplaires (de paires pour le portail). */
+     maximal d'exemplaires (de paires pour le portail).
+     À partir de la demi-lune, déblocage et C sont doublés depuis le test
+     en classe (compensation de la cloche plafonnée). */
   pieces: {
     tige:         { unlock: 0,       C: 8,       g: 1.15, a: 1 },
     virage:       { unlock: 20,      C: 8,       g: 1.15, a: 2 },
     escalier:     { unlock: 100,     C: 40,      g: 1.15, a: 3 },
-    cloche:       { unlock: 900,     C: 360,     g: 1.15, a: 5 },
-    demilune:     { unlock: 3500,    C: 1400,    g: 1.15, a: 8 },
-    aiguillage:   { unlock: 15000,   C: 6000,    g: 1.15, a: 13 },
-    bumper:       { unlock: 55000,   C: 22000,   g: 1.15, a: 21 },
-    bascule:      { unlock: 140000,  C: 56000,   g: 1.15, a: 34 },
-    convoyeur:    { unlock: 280000,  C: 112000,  g: 1.15, a: 55 },
-    roue:         { unlock: 750000,  C: 300000,  g: 1.15, a: 89 },
-    accelerateur: { unlock: 2500000, C: 1000000, g: 1.15, a: 144 },
-    helice:       { unlock: 13e6,    C: 5.2e6,   g: 2.2,  mult: 1.5, max: 4 },
-    portail:      { unlock: 45e6,    C: 18e6,    g: 2.2,  mult: 2,   max: 4, pair: true },
+    /* cloche : multiplicateur ×1,15 (+0,05 par niveau de type), 3 au plus,
+       à 120 px au moins l'une de l'autre ; ne compte que si elle sonne */
+    cloche:       { unlock: 900,     C: 900,     g: 4,    mult: 1.15, levelStep: 0.05, max: 3, spacing: 120 },
+    demilune:     { unlock: 7000,    C: 2800,    g: 1.15, a: 8 },
+    aiguillage:   { unlock: 30000,   C: 12000,   g: 1.15, a: 13 },
+    bumper:       { unlock: 110000,  C: 44000,   g: 1.15, a: 21 },
+    bascule:      { unlock: 280000,  C: 112000,  g: 1.15, a: 34 },
+    convoyeur:    { unlock: 560000,  C: 224000,  g: 1.15, a: 55 },
+    roue:         { unlock: 1500000, C: 600000,  g: 1.15, a: 89 },
+    accelerateur: { unlock: 5000000, C: 2000000, g: 1.15, a: 144 },
+    helice:       { unlock: 26e6,    C: 10.4e6,  g: 2.2,  mult: 1.5, max: 4 },
+    portail:      { unlock: 90e6,    C: 36e6,    g: 2.2,  mult: 2,   max: 4, pair: true },
   },
 
   /* pièces neutres (raccords), disponibles dès le départ */
@@ -59,7 +64,7 @@ const ECO = {
     distributeur: { base: 40, growth: 3.2, max: 10, interval: 3, factor: 0.85 },
     lanceur:      { prices: [600, 6000, 60000] },          // jusqu'à 4 lanceurs
     bille:        { base: 25, growth: 2.3 },                // B + 1
-    panier:       { base: 8000, growth: 15, max: 5 },
+    panier:       { base: 16000, growth: 15, max: 5 },
     doree:        { base: 110000, growth: 2.6, max: 8, chance: 0.03, mult: 10, after: 'bumper' },
   },
 
@@ -129,6 +134,7 @@ class Incremental {
   static fresh() {
     return {
       v: 1,
+      eco: ECO.ecoVersion,
       points: ECO.startPoints,
       unlocked: ['tige'],
       levels: {},
@@ -150,6 +156,7 @@ class Incremental {
         upg: Object.assign(f.upg, s.upg),
         stats: Object.assign(f.stats, s.stats),
         levels: s.levels || {},
+        eco: s.eco || 1,                       // sauvegarde d'avant la version 2
       });
     } catch (err) {
       return null;
@@ -184,9 +191,29 @@ class Incremental {
     g.load(this.s.layout);
     /* toute pièce non offerte a été achetée */
     for (const el of g.elements) if (!el.free) el.bought = true;
+    this.migrate();
     g.onSpawn = (m) => this.onSpawn(m);
     g.onCash = (m) => this.cash(m);
     g.labelOf = (m) => formatPoints(this.valueOf(m), true);
+  }
+
+  /* sauvegarde d'avant la cloche plafonnée : les cloches sont retirées et
+     remboursées à l'ancien prix (360 × 1,15^n), pour ne pas pouvoir les
+     revendre au nouveau prix (×4 par exemplaire) */
+  migrate() {
+    if ((this.s.eco || 1) >= ECO.ecoVersion) return;
+    const bells = this.game.elements.filter(e => e.type === 'cloche' && e.bought);
+    let refund = 0;
+    for (let k = 0; k < bells.length; k++) refund += Math.ceil(360 * Math.pow(1.15, k));
+    for (const el of bells) this.game.removeElement(el);
+    this.s.points += refund;
+    this.s.eco = ECO.ecoVersion;
+    if (bells.length) {
+      this.migrated = bells.length + ' cloche' + (bells.length > 1 ? 's' : '') +
+        ' remboursée' + (bells.length > 1 ? 's' : '') + ' (⭐ ' + formatPoints(refund) +
+        ') : la cloche est devenue un multiplicateur, 3 au plus.';
+    }
+    this.save();
   }
 
   detach() {
@@ -221,6 +248,27 @@ class Incremental {
     m.colorDark = '#5b6067';
   }
 
+  /* multiplicateur des cloches sonnées par une bille : les cloches à moins
+     de 120 px d'une cloche déjà comptée ne comptent pas (cloches empilées),
+     et 3 au plus */
+  bellMult(m) {
+    const p = ECO.pieces.cloche;
+    const kept = [];
+    if (m.bells) {
+      for (const b of m.bells.values()) {
+        if (kept.length >= p.max) break;
+        if (kept.every(k => Math.hypot(k.x - b.x, k.y - b.y) >= p.spacing)) kept.push(b);
+      }
+    }
+    return Math.pow(this.bellFactor(), kept.length);
+  }
+
+  bellFactor(level) {
+    const p = ECO.pieces.cloche;
+    if (level === undefined) level = this.s.levels.cloche || 0;
+    return p.mult + p.levelStep * level;
+  }
+
   /* V = (B + Σ a × 1,5^niv) × Π mult × (1 + 0,15 × (types − 1)) × 1,5^panier × 10 si dorée */
   valueOf(m) {
     if (m.tainted) return 0;
@@ -236,6 +284,7 @@ class Incremental {
         mult *= p.mult;
       }
     }
+    mult *= this.bellMult(m);
     mult *= Math.pow(ECO.pieces.portail.mult, m.portalPairs.size);
     const variety = 1 + ECO.varietyBonus * Math.max(0, types.size - 1);
     return (this.s.upg.bille + sum) * mult * variety *
@@ -366,8 +415,23 @@ class Incremental {
     return true;
   }
 
+  /* une cloche ne se pose pas à moins de 120 px du centre d'une autre */
+  placementOk(el) {
+    if (el.type !== 'cloche') return true;
+    const d = ECO.pieces.cloche.spacing;
+    return this.game.elements.every(o => o === el || o.type !== 'cloche' ||
+      Math.hypot(o.x - el.x, o.y - el.y) >= d);
+  }
+
+  placementZones(el) {
+    if (el.type !== 'cloche') return null;
+    const r = ECO.pieces.cloche.spacing;
+    return this.game.elements.filter(o => o !== el && o.type === 'cloche').map(o => ({ x: o.x, y: o.y, r }));
+  }
+
   /* pièce lâchée sur le plateau : on encaisse son prix */
   onPlaced(el) {
+    if (!this.placementOk(el)) return false;
     if (el.type === 'lanceur') {
       if (this.launcherStock() < 0) return false;   // compte déjà la pièce posée
       el.free = true;
@@ -499,12 +563,15 @@ class Incremental {
     const T = ECO.typeLevel;
     for (const type of UNLOCK_ORDER) {
       const p = ECO.pieces[type];
-      if (!p.a || !this.isUnlocked(type)) continue;
+      if (!(p.a || p.levelStep) || !this.isUnlocked(type)) continue;
       const l = s.levels[type] || 0;
+      const effect = p.a
+        ? '+' + formatPoints(p.a * Math.pow(T.mult, l), true) + ' → +' +
+          formatPoints(p.a * Math.pow(T.mult, l + 1), true) + ' par pièce'
+        : '×' + fmtMult(this.bellFactor(l)) + ' → ×' + fmtMult(this.bellFactor(l + 1)) + ' par cloche';
       rows.push({
         id: 'niv:' + type, icon: '🏅', name: 'Niveau ' + DEFS[type].label, level: l, max: T.max,
-        desc: '+' + formatPoints(p.a * Math.pow(T.mult, l), true) + ' → +' +
-          formatPoints(p.a * Math.pow(T.mult, l + 1), true) + ' par pièce · supports ' + TIER_NAMES[Math.min(l + 1, 3)],
+        desc: effect + ' · supports ' + TIER_NAMES[Math.min(l + 1, 3)],
         price: Math.ceil(Math.max(T.priceMin, p.unlock) * T.priceFactor * Math.pow(T.priceGrowth, l)),
       });
     }
@@ -595,6 +662,11 @@ class IncrementalUI {
     const h = this.ui.hooks;
     h.canDrag = (type) => incr.canDrag(type);
     h.onPlaced = (el) => incr.onPlaced(el);
+    h.placementOk = (el) => incr.placementOk(el);
+    h.placementZones = (el) => incr.placementZones(el);
+    h.onPlacementRefused = (el) => {
+      if (el.type === 'cloche') toast('Trop près d\'une autre cloche : ' + ECO.pieces.cloche.spacing + ' px au moins.');
+    };
     h.onDelete = (el) => incr.sell(el);
     h.onCardClick = (type) => this.onCardClick(type);
     h.onGrabMarble = (m) => incr.taint(m);
@@ -604,6 +676,7 @@ class IncrementalUI {
     this.shopSig = '';
     this.toggleShop(false);
     this.refreshCards();
+    if (incr.migrated) { toast(incr.migrated); incr.migrated = null; }
   }
 
   detach() {
@@ -669,6 +742,9 @@ class IncrementalUI {
     const cost = p.unlock;
     const effect = p.a
       ? 'Chaque bille qui la touche gagne <b>+' + p.a + '</b>.'
+      : type === 'cloche'
+      ? 'Multiplie la valeur des billes qui la font <b>sonner</b> (assez vite) par <b>×' + fmtMult(p.mult) +
+        '</b>. ' + p.max + ' cloches au plus, à ' + p.spacing + ' px au moins l\'une de l\'autre.'
       : 'Multiplie la valeur des billes qui la ' + (p.pair ? 'traversent' : 'touchent') +
         ' par <b>×' + fmtMult(p.mult) + '</b> (' + p.max + (p.pair ? ' paires' : ' exemplaires') + ' au plus).';
     let body = '<p>' + effect + '</p>' +

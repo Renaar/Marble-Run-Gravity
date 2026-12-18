@@ -27,7 +27,7 @@ Trois étapes dans une partie : **à la main** (0 à 5 min), **automatique** (le
 
 ```
 V = (B + Σ a_pièce × 1,5^niv_type)        ← pièces touchées par CETTE bille
-    × Π multiplicateurs touchés            ← hélice ×1,5 ; portail ×2
+    × Π multiplicateurs touchés            ← cloche ×1,15 ; hélice ×1,5 ; portail ×2
     × (1 + 0,15 × (types distincts − 1))   ← bonus de variété
     × 1,5^niv_panier
     × 10 si bille dorée
@@ -39,7 +39,18 @@ V = (B + Σ a_pièce × 1,5^niv_type)        ← pièces touchées par CETTE bil
 - **Encaissement au panier seulement.** Une bille qui sort du plateau ou disparaît ne rapporte rien.
 - **Pièces neutres (valeur 0)** : rail, rail long, entonnoir, lanceur, panier. Ce sont des raccords.
 - **Contact** = collision avec un collider de la pièce, ou passage dans son capteur (cloche, portail). Le portail applique son ×2 au moment de la téléportation, une fois par paire et par bille.
-- **Exemple** : une bille B = 1 touche une cloche (+5) et deux escaliers (+3, +3) → (1 + 11) × 1,15 (2 types) = **13,8 points**.
+- **Cloche** (révisée après le test en classe, cf. § 3.1) : multiplicateur, pas valeur ajoutée. Elle n'entre pas dans le bonus de variété.
+- **Exemple** : une bille B = 1 touche deux escaliers (+3, +3) et un virage (+2), puis fait sonner une cloche → (1 + 8) × 1,15 (2 types) × 1,15 (cloche) = **11,9 points**.
+
+### 3.1 Règle de la cloche
+
+Retour de test en classe : les élèves remplissaient le parcours de cloches et ne faisaient rien d'autre. La cloche ne prenait pas de place, ne faisait courir aucun risque, comptait sans condition de vitesse, et des cloches empilées au même endroit comptaient chacune. Désormais :
+
+- **Multiplicateur ×1,15** par cloche (comme l'hélice). Son niveau de type ajoute **+0,05 par niveau** (×1,20, ×1,25, ×1,30 au niveau 3) au lieu du ×1,5 des autres types.
+- **Elle ne compte que si elle sonne vraiment** : vitesse de la bille > 100 px/s dans le capteur (la même condition que le son), une fois par cloche et par bille. Une bille qui la traverse lentement ne prend rien.
+- **3 cloches au maximum**, à **120 px au moins** du centre l'une de l'autre. Pendant un glisser, la pièce passe en rouge et les zones interdites s'affichent ; la pose (ou le déplacement) est refusée. Par sécurité, au calcul de la valeur, une cloche à moins de 120 px d'une cloche déjà comptée pour la bille ne compte pas, et 3 au plus.
+- **Prix : 900, puis ×4 par exemplaire** (900 / 3 600 / 14 400). Déblocage inchangé (900).
+- **Anciennes sauvegardes** : leurs cloches sont retirées et remboursées à l'ancien prix (360 × 1,15^n), sans quoi on pourrait les revendre au nouveau prix.
 
 ### Garde-fous
 - **Bille attrapée à la main → valeur 0**, définitivement (affichée grisée). Sinon, on porte les billes au panier au doigt.
@@ -59,18 +70,19 @@ Le déblocage d'un type est un achat unique, et suit l'ordre du tableau (chaque 
 | Tige | offert | 8 | 1,15 | +1 |
 | Virage | 20 | 8 | 1,15 | +2 |
 | Escalier | 100 | 40 | 1,15 | +3 |
-| Cloche | 900 | 360 | 1,15 | +5 |
-| Demi-lune | 3 500 | 1 400 | 1,15 | +8 |
-| Aiguillage | 15 000 | 6 000 | 1,15 | +13 |
-| Trampoline | 55 000 | 22 000 | 1,15 | +21 |
-| Bascule | 140 000 | 56 000 | 1,15 | +34 |
-| Convoyeur | 280 000 | 112 000 | 1,15 | +55 |
-| Roue | 750 000 | 300 000 | 1,15 | +89 |
-| Booster | 2 500 000 | 1 000 000 | 1,15 | +144 |
-| **Hélice** | 13 000 000 | 5 200 000 | 2,2 | **×1,5** (max 4) |
-| **Portail** (la paire) | 45 000 000 | 18 000 000 | 2,2 | **×2** (max 4 paires) |
+| **Cloche** | 900 | 900 | 4 | **×1,15** (max 3, cf. § 3.1) |
+| Demi-lune | 7 000 | 2 800 | 1,15 | +8 |
+| Aiguillage | 30 000 | 12 000 | 1,15 | +13 |
+| Trampoline | 110 000 | 44 000 | 1,15 | +21 |
+| Bascule | 280 000 | 112 000 | 1,15 | +34 |
+| Convoyeur | 560 000 | 224 000 | 1,15 | +55 |
+| Roue | 1 500 000 | 600 000 | 1,15 | +89 |
+| Booster | 5 000 000 | 2 000 000 | 1,15 | +144 |
+| **Hélice** | 26 000 000 | 10 400 000 | 2,2 | **×1,5** (max 4) |
+| **Portail** (la paire) | 90 000 000 | 36 000 000 | 2,2 | **×2** (max 4 paires) |
 
 Valeurs a = suite de Fibonacci (rapport ≈ 1,6 entre deux types). C ≈ 40 % du prix de déblocage.
+**Après le test en classe**, déblocage et C sont **doublés de la demi-lune au portail**, pour compenser la cloche plafonnée. Comme le prix d'un niveau de pièce dépend du déblocage, il double aussi pour ces types.
 
 ### 4.2 Pièces neutres (disponibles dès le départ)
 
@@ -87,12 +99,12 @@ Valeurs a = suite de Fibonacci (rapport ≈ 1,6 entre deux types). C ≈ 40 % du
 | **Distributeur** | niv 1 : 1 bille / 3 s par lanceur ; puis intervalle ×0,85 par niveau | 40 × 3,2^niv | 10 |
 | **Lanceur supplémentaire** (après le distributeur) | +1 lanceur à poser | 600 / 6 000 / 60 000 | 4 lanceurs |
 | **Bille de valeur** | B +1 | 25 × 2,3^(B−1) | — |
-| **Panier** | ×1,5 sur l'encaissement | 8 000 × 15^niv | 5 |
+| **Panier** | ×1,5 sur l'encaissement | 16 000 × 15^niv | 5 |
 | **Bille dorée** (après la trampoline) | +3 % de chance par niveau, la bille vaut ×10 | 110 000 × 2,6^niv | 8 (24 %) |
-| **Niveau de pièce** (par type) | ×1,5 sur la valeur de ce type | max(40, déblocage) × 12 × 5^niv | 3 |
-| **Agrandissement 1** | aire de jeu 900 × 535 (cf. § 4.5) | 8 000 | — |
-| **Agrandissement 2** | aire de jeu 1100 × 654 | 150 000 | — |
-| **Agrandissement 3** | aire de jeu 1280 × 760 (taille du mode créatif) | 2 000 000 | — |
+| **Niveau de pièce** (par type) | ×1,5 sur la valeur de ce type (cloche : +0,05 sur son multiplicateur) | max(40, déblocage) × 12 × 5^niv | 3 |
+| **Agrandissement 1** | aire de jeu 900 × 535 (cf. § 4.5) | 16 000 | — |
+| **Agrandissement 2** | aire de jeu 1100 × 654 | 300 000 | — |
+| **Agrandissement 3** | aire de jeu 1280 × 760 (taille du mode créatif) | 4 000 000 | — |
 
 **Niveaux de pièce visibles** : bronze → argent → or (teinte de la pièce ou de ses supports). Chaque amélioration doit se *voir* sur le plateau.
 
@@ -111,6 +123,8 @@ Valeurs a = suite de Fibonacci (rapport ≈ 1,6 entre deux types). C ≈ 40 % du
 - Pas de zone verrouillée : on construit partout dans l'aire de jeu actuelle.
 
 ## 5. Rythme visé (résultat de la simulation)
+
+> **Attention** : ces chiffres datent d'avant la révision de la cloche (§ 3.1) et le doublement des prix. Ils n'ont pas été recalculés (`tools/econ-sim.py` n'est pas dans le repo).
 
 | Profil simulé | Fin de la boîte | Achats | Intervalle médian | 90 % des achats en moins de |
 |---|---:|---:|---:|---:|
@@ -163,7 +177,8 @@ Le simulateur (`tools/econ-sim.py`, Python sans dépendance) permet de refaire c
 3. **Les améliorations de type doivent rester à ×1,5 par niveau** (pas ×2), pour la même raison.
 4. **L'équilibre est très sensible** : selon le prix des déblocages, une partie dure 30 minutes ou bloque pendant des heures. Ne modifier qu'une valeur à la fois.
 5. **Les agrandissements valent mieux que des zones à débloquer** : la simulation donne des attentes un peu plus courtes, et tout s'affiche en grand au début de la partie, ce qui est plus lisible.
-6. **Limite du modèle** : la place sur le plateau est modélisée grossièrement (10 pièces à valeur au départ, puis +6, +7 et +9 par agrandissement, à peu près comme la surface), et le comportement du joueur est simplifié. Les vrais tests en classe priment sur ces chiffres.
+6. **Une pièce qui rapporte sans prendre de place ni faire courir de risque sera toujours empilée : il faut la plafonner.** C'est ce qu'a montré le premier test en classe avec la cloche (§ 3.1). Toute nouvelle pièce à valeur doit soit occuper de la place sur le trajet, soit exiger une condition (vitesse, direction…), soit être limitée en nombre et en espacement.
+7. **Limite du modèle** : la place sur le plateau est modélisée grossièrement (10 pièces à valeur au départ, puis +6, +7 et +9 par agrandissement, à peu près comme la surface), et le comportement du joueur est simplifié. Les vrais tests en classe priment sur ces chiffres.
 
 ## 9. Hors périmètre v1
 
