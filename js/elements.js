@@ -12,6 +12,9 @@
  *    translaté / tourné / miroité par le moteur de rendu).
  *  - dynamic       : l'élément possède un degré de liberté en rotation
  *    (theta / omega), entraîné par les impacts des billes.
+ *  - anchors       : points d'accroche (les supports « aimantés ») en
+ *    coordonnées locales. En mode aimant, un point d'accroche déplacé
+ *    près d'un autre vient se coller dessus.
  * ===================================================================== */
 
 const TAU = Math.PI * 2;
@@ -135,6 +138,7 @@ const DEFS = {
     selR: 80,
     preview: 0.52,
     defaultAngle: 0.14,
+    anchors: [{ x: -70, y: 0 }, { x: 70, y: 0 }],
     polylines() {
       return [{ pts: [{ x: -70, y: 0 }, { x: 70, y: 0 }], rest: 0.12, fric: 0.0012 }];
     },
@@ -148,6 +152,7 @@ const DEFS = {
     selR: 130,
     preview: 0.34,
     defaultAngle: 0.14,
+    anchors: [{ x: -120, y: 0 }, { x: 120, y: 0 }],
     polylines() {
       return [{ pts: [{ x: -120, y: 0 }, { x: 120, y: 0 }], rest: 0.12, fric: 0.0012 }];
     },
@@ -162,6 +167,7 @@ const DEFS = {
     label: 'Virage',
     selR: 95,
     preview: 0.44,
+    anchors: [{ x: -40, y: -40 }, { x: 40, y: 40 }],
     polylines() {
       /* quart de cercle : réceptionne une chute et renvoie vers la droite */
       return [{ pts: arcPts(40, -40, 80, Math.PI, Math.PI / 2, 14), rest: 0.08, fric: 0.001 }];
@@ -180,6 +186,7 @@ const DEFS = {
     label: 'Demi-lune',
     selR: 70,
     preview: 0.55,
+    anchors: [{ x: -58, y: -22 }, { x: 58, y: -22 }],
     polylines() {
       /* demi-cercle en U : la bille oscille comme dans un half-pipe */
       return [{ pts: arcPts(0, -22, 58, Math.PI, 0, 18), rest: 0.08, fric: 0.001 }];
@@ -198,6 +205,7 @@ const DEFS = {
     label: 'Escalier',
     selR: 95,
     preview: 0.42,
+    anchors: [{ x: -80, y: -35 }, { x: 80, y: 35 }],
     polylines() {
       const pts = [];
       let x = -80, y = -35;
@@ -221,6 +229,7 @@ const DEFS = {
     label: 'Entonnoir',
     selR: 65,
     preview: 0.52,
+    anchors: [{ x: -54, y: -42 }, { x: 54, y: -42 }],   // bords supérieurs
     polylines() {
       return [
         { pts: [{ x: -54, y: -42 }, { x: -15, y: 22 }, { x: -15, y: 42 }], rest: 0.1, fric: 0.002 },
@@ -344,6 +353,7 @@ const DEFS = {
     label: 'Trampoline',
     selR: 42,
     preview: 0.8,
+    anchors: [{ x: -28, y: 0 }, { x: 28, y: 0 }],
     polylines() {
       return [{ pts: [{ x: -28, y: 0 }, { x: 28, y: 0 }], rest: 0.9, fric: 0, boost: 420 }];
     },
@@ -415,6 +425,7 @@ const DEFS = {
     label: 'Convoyeur',
     selR: 92,
     preview: 0.42,
+    anchors: [{ x: -80, y: -8 }, { x: 80, y: -8 }],     // bouts du tapis du haut
     polylines() {
       /* le tapis supérieur entraîne les billes (vitesse de surface) */
       return [
@@ -463,6 +474,7 @@ const DEFS = {
     label: 'Booster',
     selR: 60,
     preview: 0.62,
+    anchors: [{ x: -50, y: 0 }, { x: 50, y: 0 }],
     polylines() {
       /* tapis très rapide : propulse les billes dans son sens */
       return [{ pts: [{ x: -50, y: 0 }, { x: 50, y: 0 }], rest: 0, fric: 0.2, belt: 520 }];
@@ -506,6 +518,7 @@ const DEFS = {
     label: 'Aiguillage',
     selR: 58,
     preview: 0.55,
+    anchors: [{ x: -38, y: -52 }, { x: 38, y: -52 }],   // haut des guides
     init(el) {
       el.dir = 1;       // 1 : envoie à droite, -1 : à gauche
       el.swWas = 0;
@@ -630,6 +643,7 @@ const DEFS = {
     label: 'Panier',
     selR: 58,
     preview: 0.58,
+    anchors: [{ x: -42, y: -34 }, { x: 42, y: -34 }],
     sensor: { x0: -38, x1: 38, y0: -30, y1: 24 },
     polylines() {
       return [{
@@ -673,6 +687,12 @@ function localToWorld(el, p, theta) {
   if (el.flip) x = -x;
   const c = Math.cos(el.angle), s = Math.sin(el.angle);
   return { x: el.x + x * c - y * s, y: el.y + x * s + y * c };
+}
+
+/* points d'accroche d'un élément, en coordonnées monde */
+function anchorsWorld(el) {
+  const a = DEFS[el.type].anchors;
+  return a ? a.map(p => localToWorld(el, p, 0)) : [];
 }
 
 function worldToLocal(el, wx, wy) {

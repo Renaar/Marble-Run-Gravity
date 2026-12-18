@@ -67,6 +67,7 @@ const SFX = {
 
   pop()   { this.beep(340, 0.08, 'triangle', 0.15); },
   click() { this.beep(820, 0.04, 'square', 0.05); },
+  snap()  { this.beep(1150, 0.025, 'square', 0.05); this.beep(520, 0.06, 'triangle', 0.10, 0.012); },
   ding()  { this.beep(1568, 0.5, 'sine', 0.14); this.beep(2349, 0.6, 'sine', 0.08); },
   score() { this.beep(660, 0.12, 'triangle', 0.12); this.beep(880, 0.14, 'triangle', 0.12, 0.09); this.beep(1320, 0.2, 'triangle', 0.12, 0.18); },
 
@@ -100,6 +101,8 @@ class Game {
     this.deadTrails = [];     // traces des billes disparues
     this.onScore = null;      // callback UI
     this.onEdit = null;       // callback sauvegarde auto
+    this.snapDrag = null;     // élément en cours de glisser avec l'aimant actif
+    this.snapTarget = null;   // point d'accroche où il est collé {x, y}
 
     /* transformation monde -> écran */
     this.view = { scale: 1, ox: 0, oy: 0 };
@@ -619,6 +622,31 @@ class Game {
         ctx.stroke();
         ctx.restore();
       }
+    }
+
+    /* aimant : points d'accroche disponibles pendant un glisser */
+    if (this.snapDrag) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,204,0,0.75)';
+      ctx.strokeStyle = 'rgba(168,87,26,0.55)';
+      ctx.lineWidth = 1.5;
+      for (const el of this.elements) {
+        if (el === this.snapDrag) continue;
+        for (const a of anchorsWorld(el)) {
+          ctx.beginPath();
+          ctx.arc(a.x, a.y, 4.5, 0, TAU);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      if (this.snapTarget) {
+        ctx.strokeStyle = 'rgba(211,117,43,0.95)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(this.snapTarget.x, this.snapTarget.y, 12, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     /* traces des trajectoires */

@@ -48,6 +48,9 @@ npx serve .
 - **Clic** sur un élément : le sélectionner (puis le déplacer à la souris)
 - **Molette** ou **R** / **Maj+R** : rotation — **F** : miroir — **Suppr** : supprimer
 - **Flèches** : déplacement fin (**Maj** pour aller plus vite)
+- **Aimant** (bouton en haut de la palette, ou **M**) : les supports des pièces
+  se collent entre eux, et une pièce collée pivote sur son support ;
+  maintenir **Alt** pendant le glisser pour poser librement
 - **Double-clic** sur le plateau : lâcher une bille à cet endroit
 - **Attraper une bille** à la souris pour la déplacer ou la lancer
 - **Espace** : pause / reprise de la physique
@@ -55,7 +58,8 @@ npx serve .
   afficher la trajectoire parcourue par chacune (dans sa couleur), et
   « Effacer les traces » pour repartir de zéro
 
-Sur **écran tactile** (iPad, mobile) : glissez les éléments au doigt, touchez
+Sur **écran tactile** (iPad, mobile) : faites défiler la palette d'un geste
+vertical et sortez une pièce d'un geste horizontal vers le plateau, touchez
 un élément pour afficher les boutons pivoter / miroir / supprimer, et
 **touchez deux fois** le plateau pour lâcher une bille.
 
