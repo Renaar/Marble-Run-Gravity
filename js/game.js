@@ -138,6 +138,11 @@ class Game {
     this.onCash = null;       // (bille) -> points encaissés au panier
     this.levels = {};         // niveau par type, pour la teinte des supports
     this.labelOf = null;      // (bille) -> texte affiché au-dessus
+    /* crochets du mode incrémental (tous nuls en mode créatif) */
+    this.onLost = null;       // (bille) : bille perdue sans être encaissée
+    this.cashText = null;     // (bille, valeur) -> texte du gain au panier
+    this.drawMarbleHook = null; // (ctx, bille) -> true si la bille a été dessinée
+    this.trailHook = null;    // (ctx, points, couleur) : dessin d'une trace
 
     /* taille du monde et caméra : viewW × viewH est l'étendue affichée,
        centrée sur le monde ; elle s'anime lors d'un agrandissement */
@@ -163,6 +168,7 @@ class Game {
       for (const el of this.elements) { el.x += dx; el.y += dy; }
       for (const m of this.marbles) {
         m.x += dx; m.y += dy;
+        if (m.originY !== undefined) m.originY += dy;
         shiftTrail(m.trail, dx, dy);
         if (m.lastTrailX !== undefined) { m.lastTrailX += dx; m.lastTrailY += dy; }
       }
@@ -256,6 +262,7 @@ class Game {
       touched: new Map(),        // id de pièce -> type, une entrée par pièce touchée
       portalPairs: new Set(),    // paires de portails déjà empruntées
       bells: new Map(),          // id de cloche -> centre, cloches sonnées par la bille
+      originY: y,                // hauteur d'apparition
     };
     this.marbles.push(m);
     if (this.onSpawn) this.onSpawn(m);
@@ -290,7 +297,9 @@ class Game {
 
   clearMarbles() {
     for (const m of this.marbles) {
-      if (!m.held) this.retireMarble(m);
+      if (m.held) continue;
+      if (this.onLost && !m.scored) this.onLost(m);
+      this.retireMarble(m);
     }
     this.marbles = this.marbles.filter(m => m.held);
   }
@@ -634,7 +643,8 @@ class Game {
             /* mode incrémental : la bille encaisse sa valeur */
             const v = this.onCash(m);
             m.cashT = 0.8;                 // retirée peu après (place aux suivantes)
-            this.effects.push({ x: m.x, y: m.y - 20, t: 1.2, text: '+' + formatPoints(v, true),
+            this.effects.push({ x: m.x, y: m.y - 20, t: 1.2,
+              text: this.cashText ? this.cashText(m, v) : '+' + formatPoints(v, true),
               color: m.golden ? '199,140,0' : v > 0 ? '211,117,43' : '140,146,154' });
             SFX.score();
           } else {
@@ -673,6 +683,7 @@ class Game {
       if (m.held || (m.y < this.worldH + 80 && m.x > -80 && m.x < this.worldW + 80)) {
         keep.push(m);
       } else {
+        if (this.onLost && !m.scored) this.onLost(m);
         this.retireMarble(m);
       }
     }
@@ -821,8 +832,9 @@ class Game {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.globalAlpha = 0.5;
-      for (const tr of this.deadTrails) strokeTrail(ctx, tr.pts, tr.color);
-      for (const m of this.marbles) strokeTrail(ctx, m.trail, m.color);
+      const stroke = this.trailHook || strokeTrail;
+      for (const tr of this.deadTrails) stroke(ctx, tr.pts, tr.color);
+      for (const m of this.marbles) stroke(ctx, m.trail, m.color);
       ctx.restore();
     }
 
@@ -832,6 +844,7 @@ class Game {
       ctx.arc(m.x, m.y + 2, m.r, 0, TAU);
       ctx.fillStyle = 'rgba(0,0,0,0.10)';
       ctx.fill();
+      if (this.drawMarbleHook && this.drawMarbleHook(ctx, m)) continue;
       const g = ctx.createRadialGradient(m.x - 3, m.y - 3, 1, m.x, m.y, m.r);
       g.addColorStop(0, m.colorLight);
       g.addColorStop(0.35, m.color);
@@ -868,7 +881,7 @@ class Game {
     for (const fx of this.effects) {
       const a = Math.min(1, fx.t);
       ctx.fillStyle = `rgba(${fx.color || '211,117,43'},${a})`;
-      ctx.font = 'bold 22px sans-serif';
+      ctx.font = fx.text.length > 9 ? 'bold 18px sans-serif' : 'bold 22px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(fx.text, fx.x, fx.y - (1.2 - fx.t) * 34);
     }

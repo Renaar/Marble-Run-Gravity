@@ -557,11 +557,21 @@ function showModal(title, html, buttons) {
   modal.hidden = false;
 }
 
-let toastTimer = null;
-function toast(text) {
+/* important : le message attend son tour au lieu de remplacer le
+   message affiché (haut-faits, contenant plein) */
+let toastTimer = null, toastBusyUntil = 0;
+const toastQueue = [];
+function toast(text, important) {
+  const now = performance.now();
+  if (important && now < toastBusyUntil) { toastQueue.push(text); return; }
   const t = document.getElementById('toast');
   t.textContent = text;
   t.classList.add('show');
+  toastBusyUntil = important ? now + 2600 : 0;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    toastBusyUntil = 0;
+    if (toastQueue.length) setTimeout(() => toast(toastQueue.shift(), true), 250);
+  }, 2600);
 }

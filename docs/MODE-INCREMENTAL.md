@@ -10,7 +10,9 @@
 
 - On gagne des **points** avec les billes qui arrivent au panier, et on les dépense en **pièces** et en **améliorations** pour construire une machine qui rapporte toujours plus.
 - **Actif, pas idle** : pas de gains hors ligne. Le jeu n'avance que lorsqu'il est ouvert.
-- **Durée visée v1** : 2 à 4 heures pour « finir la boîte » (débloquer le portail). Prestige et autres ajouts plus tard.
+- **Objectif final : remplir la piscine à billes** (§ 4.6). Chaque point encaissé verse une bille dans une suite de contenants, du verre à la piscine olympique. La boîte est terminée quand la **piscine olympique est pleine** (750 millions de points gagnés au total). Débloquer le portail n'est plus la fin.
+- **Objectifs secondaires : les haut-faits** (§ 4.7), qui débloquent des styles de billes et de traces, purement décoratifs.
+- **Durée visée v1** : 2 à 4 heures pour « finir la boîte ». Prestige et autres ajouts plus tard.
 - **Principe directeur** : la valeur vient du **trajet**, pas de l'arrivée. Un parcours long, varié et spectaculaire doit rapporter plus qu'un lanceur posé au-dessus du panier.
 
 ## 2. Boucle de jeu
@@ -122,6 +124,46 @@ Valeurs a = suite de Fibonacci (rapport ≈ 1,6 entre deux types). C ≈ 40 % du
 - La plus grande taille est celle du mode créatif : les pièces ne deviennent jamais plus petites à l'écran qu'aujourd'hui, donc elles restent faciles à attraper au doigt.
 - Pas de zone verrouillée : on construit partout dans l'aire de jeu actuelle.
 
+### 4.6 Piscine à billes (objectif final)
+
+- **Chaque point encaissé verse une bille dans la piscine.** On compte le **total cumulé** des points gagnés depuis le début de la partie (`stats.earned`) : il n'est **jamais diminué** par les achats, et une revente ne l'augmente pas.
+- **Contenants successifs** (≈ 300 billes par litre). Un contenant est plein quand le total atteint sa capacité ; le suivant prend le relais avec toutes les billes.
+
+| Contenant | Capacité (total cumulé) | Volume |
+|---|---:|---:|
+| 🥛 Verre | 75 | 0,25 L |
+| 🪣 Seau | 3 000 | 10 L |
+| 🛁 Baignoire | 45 000 | 150 L |
+| ♨️ Jacuzzi | 300 000 | 1 000 L |
+| 🛟 Piscine gonflable | 2 400 000 | 8 m³ |
+| 🏡 Piscine de jardin | 15 000 000 | 50 m³ |
+| 🏊 Piscine municipale | 120 000 000 | 400 m³ |
+| 🏅 Piscine olympique | 750 000 000 | 2 500 m³ |
+
+- **Fin de la boîte** : quand la piscine olympique est pleine. Écran « Boîte terminée ! » avec le temps de jeu, la meilleure bille et le meilleur rendement ; on peut continuer à jouer. Une ancienne sauvegarde « terminée » au déblocage du portail redevient en cours si sa piscine n'est pas pleine.
+- Valeurs dans `ECO.pool`. Dessin et animation : `js/pool.js`.
+
+### 4.7 Haut-faits et récompenses
+
+Fenêtre 🏆 (sauvegardée avec la partie). **Une bille attrapée à la main ne déclenche aucun haut-fait** et ne compte pas dans les séries. Chaque haut-fait n'est accordé qu'une fois.
+
+| Haut-fait | Condition | Récompense |
+|---|---|---|
+| Collectionneur I / II / III | une bille touche 5 / 9 / 13 types de pièces à valeur, puis arrive au panier (cloche : seulement si elle a sonné) | bille Agate / Œil de chat / Arc-en-ciel |
+| Carillon | une même bille fait sonner 3 cloches | trace Perles |
+| Pachinko | une bille touche 10 tiges différentes | bille Acier |
+| Gros lot I / II / III | une bille vaut 10³ / 10⁶ / 10⁹ au panier | trace Pointillés / Craie, bille Étoile |
+| Usine I / II / III | rendement de 10⁴ / 10⁶ / 10⁸ par minute | trace Épaisse / Néon, bille Planète |
+| Zéro perte | 50 billes de suite au panier (une bille sortie du plateau ou retirée remet la série à zéro) | bille Verre |
+| Montagnes russes | une bille remonte à plus de 10 px au-dessus de son point d'apparition | trace Comète |
+| Grand voyage | une bille arrive au panier plus de 30 s (de jeu) après son apparition | trace Arc-en-ciel |
+| ??? Embouteillage (secret) | 30 billes en même temps sur le plateau | bille Sourire |
+| ??? Ruée vers l'or (secret) | une bille dorée arrive au panier | trace Dorée |
+
+- **Récompenses décoratives uniquement** : un style de bille et un style de trace se choisissent dans la fenêtre 🏆. **Aucun effet sur les points.** Les billes dorées et les billes attrapées gardent leur aspect (il porte une information de jeu).
+- Le défi « bille parfaite » n'a jamais été implémenté ; il n'y a donc rien à retirer.
+- Seuils dans `ECO.ach`, textes et dessins dans `js/achievements.js`.
+
 ## 5. Rythme visé (résultat de la simulation)
 
 > **Attention** : ces chiffres datent d'avant la révision de la cloche (§ 3.1) et le doublement des prix. Ils n'ont pas été recalculés (`tools/econ-sim.py` n'est pas dans le repo).
@@ -158,7 +200,10 @@ Le simulateur (`tools/econ-sim.py`, Python sans dépendance) permet de refaire c
 - **Palette** : le prix sur chaque carte ; carte grisée si on ne peut pas la payer ; 🔒 + prix de déblocage si le type est verrouillé (un toucher sur la carte verrouillée propose de la débloquer). Glisser une carte = acheter et poser.
 - **Bouton 🛒 Améliorations** : un panneau avec les améliorations du § 4.3, coût, effet et niveau actuel.
 - **Valeur affichée sur chaque bille** (petit chiffre au-dessus) et « +N » au panier, qui existe déjà. Bille dorée : couleur or, pas sa couleur unique.
-- **Fin de la boîte** : déblocage du portail → écran « Boîte terminée ! » avec le temps de jeu, la meilleure bille et le meilleur rendement. On peut continuer à jouer.
+- **Variété visible** : au panier, le multiplicateur de variété s'affiche à côté du gain dès qu'il dépasse ×1, par exemple « +1 240 ×1,45 🌈 ».
+- **Bouton 🏊 avec une mini-jauge** (remplissage du contenant en cours). La fenêtre montre à gauche le contenant qui se remplit de billes colorées (animation légère : les nouvelles billes tombent à leur place, pas de physique) et à droite l'échelle des 8 contenants, piscine olympique en haut, visible dès le départ. Quand un contenant est plein : notification, le bouton clignote, et à l'ouverture suivante une animation de recul (dézoom) montre le contenant plein à côté du suivant.
+- **Bouton 🏆 avec le compteur** (ex. « 3 / 16 ») : la liste des haut-faits (les secrets affichés « ??? » tant qu'ils ne sont pas obtenus) et le choix des styles de billes et de traces. Un haut-fait obtenu est annoncé par une notification.
+- **Fin de la boîte** : piscine olympique pleine → écran « Boîte terminée ! » avec le temps de jeu, la meilleure bille et le meilleur rendement. On peut continuer à jouer.
 
 ## 7. Notes d'implémentation (pour Claude Code)
 
@@ -182,4 +227,4 @@ Le simulateur (`tools/econ-sim.py`, Python sans dépendance) permet de refaire c
 
 ## 9. Hors périmètre v1
 
-Prestige (« nouvelle boîte »), gains hors ligne, succès et objectifs, classement de classe, types de billes à comportement physique différent.
+Prestige (« nouvelle boîte »), gains hors ligne, objectifs à durée limitée, classement de classe, types de billes à comportement physique différent.
