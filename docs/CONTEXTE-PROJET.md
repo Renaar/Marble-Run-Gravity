@@ -158,12 +158,16 @@ lanceur) qui renvoie en haut les billes perdues.
   **F** : miroir. **Suppr / Retour arrière** : supprimer. **Échap** :
   désélectionner.
 - **Flèches** : déplacement de 2 px (10 px avec Maj).
+- **M** : aimant activé / coupé. **Alt** pendant un glisser : pose libre.
 - **Espace** : pause / reprise.
 - Double-clic sur une zone vide : lâcher une bille.
 - Clic sur une bille : l'attraper et la lancer.
 
 **Tactile (iPad)**
-- Glisser-déposer au doigt.
+- Palette : geste vertical = défilement, geste horizontal = sortir une pièce
+  (`touch-action: pan-y` sur les cartes, seuil de 10 px).
+- Bouton **🧲 Aimant** en haut de la palette (état mémorisé). Une pièce
+  collée pivote sur son point d'accroche.
 - Toucher un élément : panneau flottant ⟲ ⟳ ⇆ ✕ (pas de 15°).
 - **Double-tap** sur une zone vide (moins de 350 ms, moins de 40 px d'écart) :
   lâcher une bille.
@@ -307,9 +311,8 @@ JavaScript.
 
 **Édition**
 - Ni annuler, ni rétablir.
-- Pas d'aimantation sur la grille ni d'alignement automatique entre pièces :
-  le placement est entièrement libre, donc raccorder deux rails proprement
-  demande de la précision (surtout au doigt).
+- Aimant entre pièces (points `anchors` de `DEFS`, rayon de capture 18 px),
+  désactivable. Pas d'aimantation sur la grille ni d'alignement d'angle.
 - Les éléments peuvent se chevaucher (pas de collision entre eux).
 - Un seul emplacement de sauvegarde, pas d'export, pas de partage par URL.
 - Après « Tout effacer », recharger la page fait réapparaître la démo, car une

@@ -62,11 +62,13 @@ body {
   letter-spacing: 2px;
 }
 
-.btn, .toggle, #selpanel button, .card {
+.btn, .toggle, #selpanel button, .snapbtn {
   touch-action: manipulation;
 }
 
-.card { touch-action: none; }   /* le glisser-déposer doit garder le doigt */
+/* Au doigt : le navigateur garde le défilement vertical de la palette,
+   le geste horizontal est laissé au glisser-déposer (voir ui.js). */
+.card { touch-action: pan-y; }
 
 .btn {
   border: 1px solid #d8d4cd;
@@ -134,12 +136,43 @@ main {
   background: #ffffff;
   border-right: 1px solid #e2ded7;
   overflow-y: auto;
-  padding: 10px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 0 10px 10px;
   flex-shrink: 0;
 }
 
+/* en-tête collant : le bouton aimant reste visible quand on défile */
+#palhead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #ffffff;
+  padding: 10px 0 8px;
+  margin-bottom: 2px;
+}
+
+.snapbtn {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid #d8d4cd;
+  border-radius: 8px;
+  background: #f4f2ee;
+  color: var(--grey);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.snapbtn.on {
+  background: var(--yellow);
+  border-color: #d9ad00;
+  color: var(--ink);
+}
+
 #palette h2 {
-  margin: 2px 4px 10px;
+  margin: 2px 4px 8px;
   font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 2px;

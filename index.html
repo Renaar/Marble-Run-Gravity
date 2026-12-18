@@ -30,7 +30,11 @@
 
 <main>
   <aside id="palette">
-    <h2>Éléments</h2>
+    <div id="palhead">
+      <h2>Éléments</h2>
+      <button id="btnSnap" class="snapbtn on" aria-pressed="true"
+              title="Coller les pièces entre elles par leurs supports (touche M ; Alt pendant le glisser pour poser librement)">🧲 Aimant activé</button>
+    </div>
     <div id="cards"></div>
   </aside>
 
@@ -47,7 +51,8 @@
 
 <footer id="help">
   Glissez un élément depuis la palette · Molette ou <b>R</b> : rotation · <b>F</b> : miroir ·
-  <b>Suppr</b> : supprimer · Flèches : déplacer · Double-clic sur le plateau : lâcher une bille ·
+  <b>Suppr</b> : supprimer · Flèches : déplacer · <b>M</b> : aimant (<b>Alt</b> : poser librement) ·
+  Double-clic sur le plateau : lâcher une bille ·
   Vous pouvez attraper les billes à la souris !
 </footer>
 

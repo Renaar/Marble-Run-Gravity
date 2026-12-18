@@ -17,7 +17,92 @@ function setupUI(game) {
     offX: 0, offY: 0,
     lastX: 0, lastY: 0,
     lastT: 0,
+    onBoard: false,    // dernier point connu au-dessus du plateau ?
   };
+
+  /* carte de la palette touchée au doigt, en attente : on ne sait pas
+     encore si l'utilisateur veut faire défiler la liste (geste vertical,
+     géré par le navigateur) ou sortir une pièce (geste horizontal). */
+  let pending = null;  // { type, id, x, y }
+  const DRAG_SLOP = 10;    // px écran avant de décider
+
+  /* ---------------- aimant ---------------- */
+
+  const SNAP_KEY = 'marblerun.snap';
+  const SNAP_R = 18;       // rayon de capture, en px du monde
+  const JOINT_EPS = 2;     // deux accroches plus proches que ça sont « collées »
+  let snapOn = true;
+  try { snapOn = localStorage.getItem(SNAP_KEY) !== '0'; } catch (err) { /* tant pis */ }
+
+  const btnSnap = document.getElementById('btnSnap');
+  function refreshSnapButton() {
+    btnSnap.classList.toggle('on', snapOn);
+    btnSnap.setAttribute('aria-pressed', snapOn ? 'true' : 'false');
+    btnSnap.textContent = snapOn ? '🧲 Aimant activé' : '🧲 Aimant coupé';
+  }
+  function setSnap(on) {
+    snapOn = on;
+    refreshSnapButton();
+    try { localStorage.setItem(SNAP_KEY, on ? '1' : '0'); } catch (err) { /* tant pis */ }
+  }
+  refreshSnapButton();
+  btnSnap.addEventListener('click', () => { SFX.ensure(); setSnap(!snapOn); SFX.click(); });
+
+  /* colle l'élément déplacé sur le point d'accroche le plus proche */
+  function applySnap(el, disabled) {
+    const before = game.snapTarget;
+    game.snapDrag = null;
+    game.snapTarget = null;
+    if (!snapOn || disabled) return;
+    const mine = anchorsWorld(el);
+    if (mine.length === 0) return;
+    game.snapDrag = el;
+    let best = null, bestD = SNAP_R;
+    for (const other of game.elements) {
+      if (other === el) continue;
+      for (const b of anchorsWorld(other)) {
+        for (const a of mine) {
+          const d = Math.hypot(b.x - a.x, b.y - a.y);
+          if (d < bestD) { bestD = d; best = { dx: b.x - a.x, dy: b.y - a.y, x: b.x, y: b.y }; }
+        }
+      }
+    }
+    if (!best) return;
+    el.x += best.dx;
+    el.y += best.dy;
+    game.snapTarget = { x: best.x, y: best.y };
+    if (!before || Math.hypot(before.x - best.x, before.y - best.y) > 0.5) SFX.snap();
+  }
+
+  /* point d'accroche de l'élément collé à un autre (ou null) */
+  function findJoint(el) {
+    const loc = DEFS[el.type].anchors;
+    if (!loc) return null;
+    const mine = anchorsWorld(el);
+    for (const other of game.elements) {
+      if (other === el) continue;
+      for (const b of anchorsWorld(other)) {
+        for (let i = 0; i < mine.length; i++) {
+          if (Math.hypot(b.x - mine[i].x, b.y - mine[i].y) < JOINT_EPS) {
+            return { local: loc[i], x: b.x, y: b.y };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /* rotation : une pièce collée pivote sur son support, comme un aimant */
+  function rotateElement(el, dAngle) {
+    const joint = snapOn ? findJoint(el) : null;
+    el.angle += dAngle;
+    if (joint) {
+      const w = localToWorld(el, joint.local, 0);
+      el.x += joint.x - w.x;
+      el.y += joint.y - w.y;
+    }
+    game.edited();
+  }
 
   /* ---------------- palette ---------------- */
 
@@ -44,17 +129,46 @@ function setupUI(game) {
     cards.appendChild(card);
 
     card.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
       SFX.ensure();
-      const el = game.addElement(type, -500, -500);
-      game.selected = el;
-      drag.mode = 'new';
-      drag.el = el;
-      drag.offX = 0;
-      drag.offY = 0;
-      moveDraggedElement(e);
+      if (drag.mode) return;
+      if (e.pointerType === 'mouse') {
+        e.preventDefault();
+        startNewDrag(type, e);           // à la souris : tout de suite
+      } else {
+        pending = { type, id: e.pointerId, x: e.clientX, y: e.clientY };
+      }
     });
   }
+
+  function startNewDrag(type, e) {
+    const el = game.addElement(type, -500, -500);
+    game.selected = el;
+    drag.mode = 'new';
+    drag.el = el;
+    drag.offX = 0;
+    drag.offY = 0;
+    moveDraggedElement(e);
+  }
+
+  /* au doigt : un geste horizontal sort la pièce, un geste vertical
+     fait défiler la palette (le navigateur s'en charge, puis envoie
+     pointercancel, cf. touch-action: pan-y sur .card) */
+  window.addEventListener('pointermove', (e) => {
+    if (!pending || e.pointerId !== pending.id) return;
+    const dx = e.clientX - pending.x, dy = e.clientY - pending.y;
+    if (Math.abs(dx) > DRAG_SLOP && Math.abs(dx) > Math.abs(dy)) {
+      const type = pending.type;
+      pending = null;
+      startNewDrag(type, e);
+    } else if (Math.abs(dy) > DRAG_SLOP) {
+      pending = null;                    // c'est un défilement
+    }
+  });
+
+  window.addEventListener('pointercancel', (e) => {
+    if (pending && e.pointerId === pending.id) pending = null;
+    if (drag.mode) endDrag(null);
+  });
 
   /* ---------------- helpers ---------------- */
 
@@ -75,8 +189,10 @@ function setupUI(game) {
 
   function moveDraggedElement(e) {
     const p = pointerWorld(e);
+    drag.onBoard = pointerOnBoard(e);
     drag.el.x = clampToWorld(p.x - drag.offX, 10, WORLD_W - 10);
     drag.el.y = clampToWorld(p.y - drag.offY, 10, WORLD_H - 10);
+    applySnap(drag.el, e.altKey || !drag.onBoard);   // Alt : sans aimant
   }
 
   /* ---------------- souris sur le plateau ---------------- */
@@ -125,6 +241,7 @@ function setupUI(game) {
       drag.el = el;
       drag.offX = p.x - el.x;
       drag.offY = p.y - el.y;
+      drag.onBoard = true;
       canvas.classList.add('grabbing');
       canvas.setPointerCapture(e.pointerId);
     } else {
@@ -150,8 +267,14 @@ function setupUI(game) {
   });
 
   window.addEventListener('pointerup', (e) => {
+    if (pending && e.pointerId === pending.id) pending = null;   // simple toucher
     if (!drag.mode) return;
-    if (drag.mode === 'new' && !pointerOnBoard(e)) {
+    endDrag(e);
+  });
+
+  function endDrag(e) {
+    const onBoard = e ? pointerOnBoard(e) : drag.onBoard;
+    if (drag.mode === 'new' && !onBoard) {
       game.removeElement(drag.el);          // lâché hors du plateau : annulé
     } else if (drag.mode === 'new' || drag.mode === 'move') {
       SFX.click();
@@ -162,8 +285,10 @@ function setupUI(game) {
     drag.mode = null;
     drag.el = null;
     drag.marble = null;
+    game.snapDrag = null;
+    game.snapTarget = null;
     canvas.classList.remove('grabbing');
-  });
+  }
 
   canvas.addEventListener('dblclick', (e) => {
     if (performance.now() - lastTouchSpawn < 600) return;   // déjà géré en tactile
@@ -176,8 +301,7 @@ function setupUI(game) {
   canvas.addEventListener('wheel', (e) => {
     if (!game.selected) return;
     e.preventDefault();
-    game.selected.angle += (e.deltaY > 0 ? 1 : -1) * 0.06;
-    game.edited();
+    rotateElement(game.selected, (e.deltaY > 0 ? 1 : -1) * 0.06);
   }, { passive: false });
 
   /* ---------------- clavier ---------------- */
@@ -189,8 +313,7 @@ function setupUI(game) {
 
     if (el) {
       if (key === 'r') {
-        el.angle += (e.shiftKey ? -1 : 1) * Math.PI / 12;
-        game.edited();
+        rotateElement(el, (e.shiftKey ? -1 : 1) * Math.PI / 12);
         e.preventDefault();
       } else if (key === 'f') {
         el.flip = !el.flip;
@@ -214,6 +337,8 @@ function setupUI(game) {
     if (key === ' ') {
       togglePlay();
       e.preventDefault();
+    } else if (key === 'm') {
+      setSnap(!snapOn);
     }
   });
 
@@ -224,8 +349,8 @@ function setupUI(game) {
     const act = e.target.dataset && e.target.dataset.act;
     const el = game.selected;
     if (!act || !el) return;
-    if (act === 'rotl') el.angle -= Math.PI / 12;
-    if (act === 'rotr') el.angle += Math.PI / 12;
+    if (act === 'rotl') rotateElement(el, -Math.PI / 12);
+    if (act === 'rotr') rotateElement(el, Math.PI / 12);
     if (act === 'flip') el.flip = !el.flip;
     if (act === 'del') game.removeElement(el);
     game.edited();
