@@ -9,6 +9,23 @@ function setupUI(game) {
   const selpanel = document.getElementById('selpanel');
   const scoreVal = document.getElementById('scoreVal');
 
+  /* crochets du mode incrémental (null en mode créatif : comportement
+     d'origine). Chacun est décrit là où il est appelé. */
+  const hooks = {
+    canDrag: null,       // (type) -> bool : la carte peut-elle sortir ?
+    onPlaced: null,      // (élément posé) -> bool : achat accepté ?
+    onDelete: null,      // (élément) : revente à la place de la suppression
+    onCardClick: null,   // (type) : toucher simple sur une carte
+    onGrabMarble: null,  // (bille) : bille attrapée à la main
+    onDropRequest: null, // () : double-clic / double-tap sur le plateau
+  };
+  const cardEls = {};    // type -> élément .card de la palette
+
+  function deleteElement(el) {
+    if (hooks.onDelete) hooks.onDelete(el);
+    else game.removeElement(el);
+  }
+
   /* état des interactions souris */
   const drag = {
     mode: null,        // 'new' | 'move' | 'marble'
@@ -125,9 +142,18 @@ function setupUI(game) {
 
     const label = document.createElement('span');
     label.textContent = def.label;
+    const price = document.createElement('em');      // prix (mode incrémental)
+    price.className = 'price';
     card.appendChild(cv);
     card.appendChild(label);
+    card.appendChild(price);
+    card.dataset.type = type;
     cards.appendChild(card);
+    cardEls[type] = card;
+
+    card.addEventListener('click', () => {
+      if (hooks.onCardClick) hooks.onCardClick(type);
+    });
 
     card.addEventListener('pointerdown', (e) => {
       SFX.ensure();
@@ -142,6 +168,7 @@ function setupUI(game) {
   }
 
   function startNewDrag(type, e) {
+    if (hooks.canDrag && !hooks.canDrag(type)) return;
     const el = game.addElement(type, -500, -500);
     game.selected = el;
     drag.mode = 'new';
@@ -200,8 +227,8 @@ function setupUI(game) {
   function moveDraggedElement(e) {
     const p = pointerWorld(e);
     drag.onBoard = pointerOnBoard(e);
-    drag.el.x = clampToWorld(p.x - drag.offX, 10, WORLD_W - 10);
-    drag.el.y = clampToWorld(p.y - drag.offY, 10, WORLD_H - 10);
+    drag.el.x = clampToWorld(p.x - drag.offX, 10, game.worldW - 10);
+    drag.el.y = clampToWorld(p.y - drag.offY, 10, game.worldH - 10);
     applySnap(drag.el, e.altKey || !drag.onBoard);   // Alt : sans aimant
   }
 
@@ -221,7 +248,8 @@ function setupUI(game) {
       const now = performance.now();
       if (now - lastTap.t < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 40 &&
           !game.hitTestElement(p.x, p.y) && !game.hitTestMarble(p.x, p.y)) {
-        game.spawnMarble(p.x, p.y);
+        if (hooks.onDropRequest) hooks.onDropRequest();
+        else game.spawnMarble(p.x, p.y);
         lastTouchSpawn = now;
         lastTap.t = 0;
         return;
@@ -237,6 +265,7 @@ function setupUI(game) {
       drag.pointerId = e.pointerId;
       drag.marble = marble;
       marble.held = true;
+      if (hooks.onGrabMarble) hooks.onGrabMarble(marble);
       marble.vx = 0; marble.vy = 0;
       drag.lastX = p.x; drag.lastY = p.y;
       drag.lastT = performance.now();
@@ -288,6 +317,8 @@ function setupUI(game) {
     const onBoard = e ? pointerOnBoard(e) : drag.onBoard;
     if (drag.mode === 'new' && !onBoard) {
       game.removeElement(drag.el);          // lâché hors du plateau : annulé
+    } else if (drag.mode === 'new' && hooks.onPlaced && !hooks.onPlaced(drag.el)) {
+      game.removeElement(drag.el);          // achat refusé
     } else if (drag.mode === 'new' || drag.mode === 'move') {
       SFX.click();
       game.edited();
@@ -307,7 +338,8 @@ function setupUI(game) {
     if (performance.now() - lastTouchSpawn < 600) return;   // déjà géré en tactile
     const p = pointerWorld(e);
     if (!game.hitTestElement(p.x, p.y)) {
-      game.spawnMarble(p.x, p.y);
+      if (hooks.onDropRequest) hooks.onDropRequest();
+      else game.spawnMarble(p.x, p.y);
     }
   });
 
@@ -321,6 +353,7 @@ function setupUI(game) {
 
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (document.body.classList.contains('m-titre') || modalOpen()) return;
     const el = game.selected;
     const key = e.key.toLowerCase();
 
@@ -333,7 +366,7 @@ function setupUI(game) {
         game.edited();
         e.preventDefault();
       } else if (key === 'delete' || key === 'backspace') {
-        game.removeElement(el);
+        deleteElement(el);
         e.preventDefault();
       } else if (key === 'escape') {
         game.selected = null;
@@ -365,7 +398,7 @@ function setupUI(game) {
     if (act === 'rotl') rotateElement(el, -Math.PI / 12);
     if (act === 'rotr') rotateElement(el, Math.PI / 12);
     if (act === 'flip') el.flip = !el.flip;
-    if (act === 'del') game.removeElement(el);
+    if (act === 'del') deleteElement(el);
     game.edited();
     SFX.click();
   });
@@ -386,11 +419,12 @@ function setupUI(game) {
   /* ---------------- barre d'outils ---------------- */
 
   const btnPlay = document.getElementById('btnPlay');
-  function togglePlay() {
-    game.playing = !game.playing;
+  function setPlaying(on) {
+    game.playing = on;
     btnPlay.textContent = game.playing ? '⏸ Pause' : '▶ Reprendre';
     btnPlay.classList.toggle('accent', !game.playing);
   }
+  function togglePlay() { setPlaying(!game.playing); }
   btnPlay.addEventListener('click', () => { SFX.ensure(); togglePlay(); });
 
   document.getElementById('btnDrop').addEventListener('click', () => {
@@ -441,5 +475,58 @@ function setupUI(game) {
     scoreVal.textContent = String(score);
   };
 
-  return { updateSelPanel };
+  /* remet l'interface à zéro lors d'un changement de mode */
+  function resetForMode() {
+    if (drag.mode) endDrag(null);
+    pending = null;
+    game.selected = null;
+    setPlaying(true);
+    const chkAuto = document.getElementById('chkAuto');
+    chkAuto.checked = false;
+    game.autoDrop = false;
+    scoreVal.textContent = String(game.score);
+  }
+
+  return { updateSelPanel, hooks, cardEls, resetForMode, setPlaying };
+}
+
+/* =====================================================================
+ * Fenêtre modale et message éphémère, partagés par tous les modes.
+ * ===================================================================== */
+
+function modalOpen() {
+  const m = document.getElementById('modal');
+  return m && !m.hidden;
+}
+
+/* buttons : [{ label, cls, action }] ; action peut renvoyer false pour
+   garder la fenêtre ouverte */
+function showModal(title, html, buttons) {
+  const modal = document.getElementById('modal');
+  modal.querySelector('h3').textContent = title;
+  modal.querySelector('.modal-body').innerHTML = html;
+  const actions = modal.querySelector('.modal-actions');
+  actions.innerHTML = '';
+  for (const b of buttons) {
+    const btn = document.createElement('button');
+    btn.className = 'btn ' + (b.cls || '');
+    btn.textContent = b.label;
+    btn.disabled = !!b.disabled;
+    btn.addEventListener('click', () => {
+      SFX.ensure();
+      if (b.action && b.action() === false) return;
+      modal.hidden = true;
+    });
+    actions.appendChild(btn);
+  }
+  modal.hidden = false;
+}
+
+let toastTimer = null;
+function toast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }

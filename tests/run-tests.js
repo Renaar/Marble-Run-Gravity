@@ -1,0 +1,295 @@
+'use strict';
+
+/* =====================================================================
+ * Tests de bout en bout (Playwright + Chromium headless).
+ *
+ *   node tests/run-tests.js
+ *
+ * Playwright doit être installé (npm i -D playwright, puis
+ * npx playwright install chromium). Chaque test ouvre une page neuve,
+ * avec un stockage local vide, sur index.html en file://.
+ * ===================================================================== */
+
+const path = require('path');
+const { chromium } = require('playwright');
+
+const URL = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const tests = [];
+function test(name, fn) { tests.push({ name, fn }); }
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+/* centre d'un point du monde, en coordonnées de la page */
+async function pagePoint(page, wx, wy) {
+  return page.evaluate(([x, y]) => {
+    const r = game.canvas.getBoundingClientRect();
+    const p = game.worldToScreen(x, y);
+    return { x: r.left + p.x, y: r.top + p.y };
+  }, [wx, wy]);
+}
+
+/* glisse une carte de la palette jusqu'à un point du monde (souris) */
+async function dragCard(page, type, wx, wy) {
+  const card = page.locator('.card[data-type="' + type + '"]');
+  await card.scrollIntoViewIfNeeded();
+  const box = await card.boundingBox();
+  const to = await pagePoint(page, wx, wy);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x - 40, to.y, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(50);
+}
+
+async function enterIncremental(page) {
+  await page.click('#btnIncr');
+  await page.waitForTimeout(800);            // laisse tomber la bille de bienvenue
+}
+
+/* ---------------------------------------------------------------- */
+
+test('écran titre → chaque mode → 🏠 → écran titre', async (page) => {
+  assert(await page.evaluate(() => document.body.classList.contains('m-titre')), 'pas sur le titre');
+  await page.click('#btnCreatif');
+  assert(await page.evaluate(() => app.mode === 'creatif' && game.worldW === 1280), 'mode créatif');
+  assert(await page.isVisible('#btnDemo'), 'bouton démo visible en créatif');
+  await page.click('#btnHome');
+  assert(await page.evaluate(() => app.mode === 'titre'), 'retour titre (créatif)');
+  await enterIncremental(page);
+  assert(await page.evaluate(() => app.mode === 'incremental' && game.worldW === 720 && game.worldH === 428),
+    'mode incrémental en 720 × 428');
+  assert(!(await page.isVisible('#btnDemo')), 'bouton démo caché en incrémental');
+  assert(await page.isVisible('#ptsVal'), 'compteur de points visible');
+  await page.click('#btnHome');
+  assert(await page.evaluate(() => app.mode === 'titre'), 'retour titre (incrémental)');
+  assert(await page.isVisible('#btnIncrContinue'), 'bouton Continuer après une partie');
+});
+
+test('mode créatif inchangé : le parcours démo met toutes les billes au panier', async (page) => {
+  await page.click('#btnCreatif');
+  await page.waitForTimeout(800);            // bille de bienvenue
+  await page.evaluate(() => { game.marbles = []; game.score = 0; });
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate(() => game.dropFromLaunchers());
+    await page.waitForTimeout(1500);
+  }
+  await page.waitForTimeout(9000);
+  const r = await page.evaluate(() => ({ score: game.score, left: game.marbles.length }));
+  assert(r.score === 5, 'billes au panier : ' + r.score + ' / 5 (restantes : ' + r.left + ')');
+});
+
+test('les points montent quand une bille arrive au panier', async (page) => {
+  await enterIncremental(page);
+  const p0 = await page.evaluate(() => app.incr.s.points);
+  await page.evaluate(() => game.dropFromLaunchers());
+  await page.waitForTimeout(7000);
+  const p1 = await page.evaluate(() => app.incr.s.points);
+  assert(p1 > p0, 'points ' + p0 + ' → ' + p1);
+  const txt = await page.textContent('#ptsVal');
+  assert(txt.includes(String(Math.floor(p1))), 'compteur affiché : ' + txt);
+});
+
+test('formule de valeur d\'une bille', async (page) => {
+  await enterIncremental(page);
+  const v = await page.evaluate(() => {
+    const I = app.incr;
+    const m = { touched: new Map(), portalPairs: new Set() };
+    const out = [];
+    out.push(I.valueOf(m));                                   // B = 1
+    m.touched.set(1, 'tige'); m.touched.set(2, 'tige');       // 2 tiges : +1 chacune
+    m.touched.set(3, 'rail');                                 // neutre
+    out.push(I.valueOf(m));                                   // 1 + 2 = 3
+    m.touched.set(4, 'virage');                               // +2, 2 types : ×1,15
+    out.push(I.valueOf(m));                                   // 5 × 1,15
+    I.s.levels.tige = 1;                                      // tige ×1,5
+    out.push(I.valueOf(m));                                   // (1 + 3 + 2) × 1,15
+    m.touched.set(5, 'helice');                               // ×1,5
+    m.portalPairs.add('6:7');                                 // ×2
+    out.push(I.valueOf(m));
+    I.s.upg.panier = 1;                                       // ×1,5
+    m.golden = true;                                          // ×10
+    out.push(I.valueOf(m));
+    m.tainted = true;
+    out.push(I.valueOf(m));
+    I.s.levels.tige = 0; I.s.upg.panier = 0;
+    return out;
+  });
+  const exp = [1, 3, 5 * 1.15, 6 * 1.15, 6 * 1.15 * 3, 6 * 1.15 * 3 * 1.5 * 10, 0];
+  for (let i = 0; i < exp.length; i++) {
+    assert(Math.abs(v[i] - exp[i]) < 1e-9, 'cas ' + i + ' : ' + v[i] + ' ≠ ' + exp[i]);
+  }
+});
+
+test('acheter le distributeur : les billes tombent toutes seules', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { app.incr.s.points = 100; game.marbles = []; });
+  await page.click('#btnShop');
+  await page.click('button[data-up="distributeur"]');
+  const r = await page.evaluate(() => ({ pts: app.incr.s.points, lvl: app.incr.s.upg.distributeur }));
+  assert(r.pts === 60 && r.lvl === 1, 'achat : ' + JSON.stringify(r));
+  await page.waitForTimeout(3500);
+  const n = await page.evaluate(() => game.marbles.length + game.score);
+  assert(n >= 1, 'aucune bille distribuée');
+  const price = await page.evaluate(() => app.incr.upgradeRows().find(r => r.id === 'distributeur').price);
+  assert(price === Math.ceil(40 * 3.2), 'prix niveau 2 : ' + price);
+});
+
+test('une bille attrapée à la main ne rapporte rien', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { game.playing = false; game.marbles = []; });
+  await page.evaluate(() => game.spawnMarble(560, 300));
+  const at = await pagePoint(page, 560, 300);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 20, at.y - 10, { steps: 3 });
+  await page.mouse.up();
+  const r = await page.evaluate(() => {
+    const m = game.marbles[0];
+    return { tainted: !!m.tainted, value: app.incr.valueOf(m) };
+  });
+  assert(r.tainted && r.value === 0, 'bille attrapée : ' + JSON.stringify(r));
+  /* on la pose au-dessus du panier : elle doit être encaissée pour 0 */
+  const p0 = await page.evaluate(() => {
+    const m = game.marbles[0];
+    m.x = 600; m.y = 320; m.vx = 0; m.vy = 0;
+    game.playing = true;
+    return app.incr.s.points;
+  });
+  await page.waitForTimeout(1500);
+  const r2 = await page.evaluate(() => ({ pts: app.incr.s.points, left: game.marbles.length }));
+  assert(r2.left === 0 && r2.pts === p0, 'encaissement : ' + JSON.stringify(r2) + ' (avant : ' + p0 + ')');
+});
+
+test('acheter puis revendre rembourse exactement', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { app.incr.s.points = 1000; game.playing = false; });
+  await dragCard(page, 'tige', 300, 330);
+  await dragCard(page, 'tige', 380, 330);
+  await dragCard(page, 'rail', 300, 400);
+  let r = await page.evaluate(() => ({ pts: app.incr.s.points, n: app.incr.count('tige') }));
+  assert(r.n === 2 && r.pts === 1000 - 8 - Math.ceil(8 * 1.15) - 5, 'achats : ' + JSON.stringify(r));
+  /* une carte trop chère ne sort pas */
+  await page.evaluate(() => { app.incr.s.points = 3; });
+  await dragCard(page, 'entonnoir', 500, 330);
+  r = await page.evaluate(() => ({ pts: app.incr.s.points, n: game.elements.filter(e => e.type === 'entonnoir').length }));
+  assert(r.n === 0 && r.pts === 3, 'carte trop chère : ' + JSON.stringify(r));
+  await page.evaluate(() => { app.incr.s.points = 1000 - 8 - 10 - 5; });
+  /* revente via la touche Suppr */
+  for (const type of ['tige', 'tige', 'rail']) {
+    await page.evaluate((t) => { game.selected = game.elements.filter(e => e.type === t).pop(); }, type);
+    await page.keyboard.press('Delete');
+  }
+  r = await page.evaluate(() => ({ pts: app.incr.s.points, n: game.elements.length }));
+  assert(r.pts === 1000 && r.n === 5, 'revente : ' + JSON.stringify(r));
+  /* une pièce de départ ne rembourse rien, le panier reste */
+  await page.evaluate(() => { game.selected = game.elements.find(e => e.type === 'rail'); });
+  await page.keyboard.press('Delete');
+  await page.evaluate(() => { game.selected = game.elements.find(e => e.type === 'panier'); });
+  await page.keyboard.press('Delete');
+  r = await page.evaluate(() => ({ pts: app.incr.s.points, rails: game.elements.filter(e => e.type === 'rail').length,
+    panier: game.elements.some(e => e.type === 'panier') }));
+  assert(r.pts === 1000 && r.rails === 2 && r.panier, 'pièce offerte / panier : ' + JSON.stringify(r));
+});
+
+test('débloquer une pièce dans l\'ordre', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { app.incr.s.points = 1000; });
+  await page.click('.card[data-type="escalier"]');       // pas encore la suivante
+  assert(await page.isDisabled('.modal-actions .btn.accent'), 'escalier déblocable avant le virage');
+  await page.click('.modal-actions .btn:not(.accent)');
+  await page.click('.card[data-type="virage"]');
+  await page.click('.modal-actions .btn.accent');
+  const r = await page.evaluate(() => ({ pts: app.incr.s.points, ok: app.incr.isUnlocked('virage') }));
+  assert(r.ok && r.pts === 980, 'déblocage : ' + JSON.stringify(r));
+});
+
+test('les deux sauvegardes restent indépendantes', async (page) => {
+  await page.click('#btnCreatif');
+  await page.evaluate(() => { game.load([['tige', 100, 100, 0, 0]]); game.edited(); });
+  await page.waitForTimeout(400);
+  const course = await page.evaluate(() => localStorage.getItem('marblerun.course.v1'));
+  await page.click('#btnHome');
+  await enterIncremental(page);
+  await page.evaluate(() => { app.incr.s.points = 500; });
+  await dragCard(page, 'tige', 300, 330);
+  await page.click('#btnHome');
+  const after = await page.evaluate(() => ({
+    course: localStorage.getItem('marblerun.course.v1'),
+    incr: JSON.parse(localStorage.getItem('marblerun.incr.v1')),
+  }));
+  assert(after.course === course, 'le parcours créatif a changé');
+  assert(after.incr.points === 492 && after.incr.layout.some(r => r[0] === 'tige'), 'partie incrémentale mal sauvée');
+  await page.click('#btnCreatif');
+  const n = await page.evaluate(() => game.elements.length);
+  assert(n === 1, 'parcours créatif rechargé : ' + n + ' pièces');
+  await page.click('#btnHome');
+  await page.click('#btnIncrContinue');
+  const r = await page.evaluate(() => ({ pts: app.incr.s.points, tiges: app.incr.count('tige') }));
+  assert(r.pts === 492 && r.tiges === 1, 'partie reprise : ' + JSON.stringify(r));
+});
+
+test('nouvelle partie (avec confirmation)', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { app.incr.s.points = 777; });
+  await page.click('#btnHome');
+  await page.click('#btnIncrNew');
+  await page.click('.modal-actions .btn.danger');
+  const pts = await page.evaluate(() => app.incr.s.points);
+  assert(pts === 30, 'points après nouvelle partie : ' + pts);
+});
+
+test('un agrandissement garde les pièces en place les unes par rapport aux autres', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { app.incr.s.points = 10000; game.playing = false; game.marbles = []; game.spawnMarble(300, 100); });
+  const before = await page.evaluate(() => game.elements.map(e => [e.x, e.y]).concat([[game.marbles[0].x, game.marbles[0].y]]));
+  await page.click('#btnShop');
+  await page.click('button[data-up="stage"]');
+  const after = await page.evaluate(() => game.elements.map(e => [e.x, e.y]).concat([[game.marbles[0].x, game.marbles[0].y]]));
+  const w = await page.evaluate(() => [game.worldW, game.worldH, app.incr.s.points]);
+  assert(w[0] === 900 && w[1] === 535 && w[2] === 2000, 'taille / prix : ' + w);
+  for (let i = 0; i < before.length; i++) {
+    const dx = after[i][0] - before[i][0], dy = after[i][1] - before[i][1];
+    assert(Math.abs(dx - 90) < 1e-9 && Math.abs(dy - 53.5) < 1e-9, 'décalage ' + i + ' : ' + dx + ', ' + dy);
+  }
+  await page.waitForTimeout(1200);
+  const view = await page.evaluate(() => [game.viewW, game.viewH, !!game.zoomAnim]);
+  assert(view[0] === 900 && view[1] === 535 && !view[2], 'animation du dézoom : ' + view);
+});
+
+test('au plus 30 billes ; double-clic : une bille par lanceur', async (page) => {
+  await enterIncremental(page);
+  await page.evaluate(() => { game.playing = false; game.marbles = []; for (let i = 0; i < 40; i++) game.spawnMarble(100 + i * 10, 300); });
+  assert(await page.evaluate(() => game.marbles.length) === 30, 'plus de 30 billes');
+  await page.evaluate(() => { game.marbles = []; });
+  const at = await pagePoint(page, 400, 380);
+  await page.mouse.dblclick(at.x, at.y);
+  const r = await page.evaluate(() => game.marbles.map(m => [Math.round(m.x), Math.round(m.y)]));
+  assert(r.length === 1 && r[0][1] < 120, 'double-clic : ' + JSON.stringify(r));
+});
+
+/* ---------------------------------------------------------------- */
+
+(async () => {
+  const browser = await chromium.launch();
+  let failed = 0;
+  for (const t of tests) {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(URL);
+    await page.waitForTimeout(200);
+    try {
+      await t.fn(page);
+      assert(errors.length === 0, 'erreurs JS : ' + errors.join(' | '));
+      console.log('✔ ' + t.name);
+    } catch (err) {
+      failed++;
+      console.log('✘ ' + t.name + '\n    ' + err.message);
+    }
+    await ctx.close();
+  }
+  await browser.close();
+  console.log(failed ? '\n' + failed + ' test(s) en échec' : '\nTous les tests passent (' + tests.length + ').');
+  process.exit(failed ? 1 : 0);
+})();

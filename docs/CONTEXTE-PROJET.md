@@ -78,9 +78,20 @@ des **éléments ludiques à découvrir**, à **l'iPad comme plateforme cible**,
 
 ## 3. État actuel : ce qui existe
 
-C'est aujourd'hui un **bac à sable** : aucun niveau, aucun objectif imposé,
-aucune contrainte de pièces. Le seul « but » est un compteur de billes arrivées
-dans un panier.
+Le jeu a deux modes, choisis sur un écran titre (bouton 🏠 pour y revenir) :
+
+- **Mode créatif** (l'ancien bac à sable, inchangé) : aucun niveau, aucun
+  objectif imposé, aucune contrainte de pièces. Le seul « but » est un
+  compteur de billes arrivées dans un panier.
+- **Mode incrémental** (spécification complète : `docs/MODE-INCREMENTAL.md`,
+  code : `js/incremental.js`) : les billes rapportent des points au panier,
+  selon les pièces touchées en chemin ; on achète des pièces, on les débloque
+  dans l'ordre et on achète des améliorations (distributeur, lanceurs, valeur
+  des billes, panier, billes dorées, niveaux de pièces, agrandissements de
+  l'aire de jeu de 720 × 428 à 1280 × 760). Sauvegarde séparée
+  `marblerun.incr.v1`.
+
+Le reste de cette section décrit surtout le mode créatif.
 
 ### 3.1 Fonctionnalités
 
@@ -285,8 +296,14 @@ workflow n'a pas le droit de créer le site Pages par l'API.
 
 ### 4.5 Tests
 
-**Il n'y a aucun test automatisé dans le repo.** La vérification s'est faite
-avec des scripts Playwright ponctuels, non versionnés, dans Chromium headless.
+**`tests/run-tests.js`** (Playwright, Chromium headless, `node tests/run-tests.js`)
+contient 12 tests de bout en bout : écran titre et retour 🏠, démo du mode
+créatif (toutes les billes au panier), points qui montent, formule de valeur,
+achat du distributeur, bille attrapée qui ne vaut rien, achat et revente
+exacts, déblocage dans l'ordre, sauvegardes indépendantes, nouvelle partie,
+agrandissement qui garde les positions relatives, limite de 30 billes et
+double-clic. Avant ce mode, la vérification se faisait avec des scripts
+ponctuels non versionnés.
 Ils ont confirmé que : la démo met 6 billes sur 6 au panier, l'aiguillage
 alterne bien, le convoyeur (et son miroir), le booster, la tige, les portails
 et l'hélice se comportent comme prévu, la roue et la bascule bougent, le
@@ -301,8 +318,8 @@ JavaScript.
 ## 5. Limites connues et dette (à garder en tête pour le design)
 
 **Gameplay**
-- Aucun objectif, niveau, progression ni condition de victoire : c'est un pur
-  bac à sable.
+- Mode créatif : aucun objectif, niveau ni condition de victoire. La
+  progression existe seulement dans le mode incrémental.
 - Le score n'est **jamais remis à zéro**, sauf par « Parcours démo » (« Tout
   effacer » le garde). Il n'est pas sauvegardé.
 - Inventaire illimité, sans contrainte de pièces. Le jouet en a 75, et cette
@@ -406,3 +423,6 @@ Rien de ce qui suit n'est décidé. C'est la matière à explorer avec l'auteur.
 | `9565215` | +6 éléments (aiguillage, convoyeur, booster, tige, hélice, portail), support tactile, workflow Pages |
 | `9b93f5d` / `9eb7949` | Fusion dans `main`, puis passage de la publication par la branche `gh-pages` |
 | `3dfb2f4` | Couleur unique par bille, traces de trajectoire et bouton d'effacement |
+| `3c0cbc2` | Ce document de contexte |
+| `af7cf56` | Aimant entre les pièces, palette au doigt (branche `claude/aimant-palette`) + correctifs |
+| (suivant) | Écran titre, mode incrémental (`js/incremental.js`), tests Playwright |

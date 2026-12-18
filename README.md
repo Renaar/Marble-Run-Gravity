@@ -9,6 +9,26 @@ lâchez des billes et regardez la gravité faire le reste !
 
 ![Capture d'écran du jeu](docs/screenshot.png)
 
+## Deux modes de jeu
+
+L'écran titre propose deux modes (le bouton 🏠 sauvegarde et y revient) :
+
+- **🎨 Mode créatif** : construis librement, toutes les pièces sont là.
+- **⭐ Mode incrémental** : chaque bille vaut des points, encaissés quand elle
+  arrive au panier. Sa valeur grandit avec les pièces qu'elle touche en chemin
+  (une fois par pièce), avec la variété des types touchés, et avec les
+  améliorations. Les points servent à acheter des pièces (glisser une carte
+  achète la pièce, ✕ la revend au prix payé), à débloquer les suivantes dans
+  l'ordre, et à acheter des améliorations dans 🛒 : distributeur automatique,
+  lanceurs, valeur des billes, panier, billes dorées, niveaux de pièces
+  (supports bronze → argent → or) et agrandissements de l'aire de jeu.
+  Une bille attrapée à la main ne rapporte plus rien. Pas de gains hors ligne.
+  Règles et équilibrage : [`docs/MODE-INCREMENTAL.md`](docs/MODE-INCREMENTAL.md) ;
+  toutes les valeurs sont dans l'objet `ECO` de `js/incremental.js`.
+
+Chaque mode a sa propre sauvegarde automatique dans le navigateur
+(`marblerun.course.v1` pour le créatif, `marblerun.incr.v1` pour l'incrémental).
+
 ## Jouer en local
 
 Aucune installation, aucune dépendance : ouvrez simplement `index.html`
@@ -63,8 +83,9 @@ vertical et sortez une pièce d'un geste horizontal vers le plateau, touchez
 un élément pour afficher les boutons pivoter / miroir / supprimer, et
 **touchez deux fois** le plateau pour lâcher une bille.
 
-Le parcours est **sauvegardé automatiquement** dans le navigateur
-(`localStorage`) ; le bouton « Parcours démo » restaure le circuit d'exemple.
+En mode créatif, le parcours est **sauvegardé automatiquement** dans le
+navigateur (`localStorage`) ; le bouton « Parcours démo » restaure le circuit
+d'exemple.
 
 ## Sous le capot
 
@@ -74,8 +95,9 @@ Le parcours est **sauvegardé automatiquement** dans le navigateur
   et éléments rotatifs (roue, bascule) entraînés par le couple des impacts
   (approche en coordonnées généralisées : `τ = −impulsion · ∂P/∂θ`).
 - Sons générés à la volée en WebAudio (aucun fichier audio).
-- Monde de taille fixe (1280 × 760) mis à l'échelle de l'écran, ce qui rend
-  les sauvegardes indépendantes de la résolution.
+- Monde en coordonnées fixes (1280 × 760 en mode créatif, 720 × 428 au départ
+  du mode incrémental) mis à l'échelle de l'écran, ce qui rend les sauvegardes
+  indépendantes de la résolution.
 
 ## Structure du code
 
@@ -84,6 +106,15 @@ index.html      Page et barre d'outils
 css/style.css   Habillage de l'interface
 js/elements.js  Banque d'éléments : géométrie de collision + dessin
 js/game.js      Moteur : physique, rendu, sons, score
+js/incremental.js  Mode incrémental : économie (ECO), règles, boutique
 js/ui.js        Palette, glisser-déposer, clavier, sélection
-js/main.js      Parcours démo, sauvegarde auto, boucle de jeu
+js/main.js      Écran titre, modes, parcours démo, sauvegardes, boucle de jeu
+tests/run-tests.js  Tests de bout en bout (Playwright)
+```
+
+## Tests
+
+```bash
+npm i -D playwright && npx playwright install chromium   # une fois
+node tests/run-tests.js
 ```

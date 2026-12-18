@@ -3,12 +3,14 @@
 /* =====================================================================
  * Moteur du jeu : monde, physique, rendu, sons.
  *
- * Le monde a une taille fixe (WORLD_W × WORLD_H) et le canvas est mis
- * à l'échelle pour l'afficher en entier, ce qui rend les sauvegardes
- * indépendantes de la taille de l'écran.
+ * Le monde a une taille (game.worldW × game.worldH) exprimée en pixels
+ * du monde, et le canvas est mis à l'échelle pour l'afficher en entier,
+ * ce qui rend les sauvegardes indépendantes de la taille de l'écran.
+ * En mode créatif, le monde fait toujours WORLD_W × WORLD_H ; en mode
+ * incrémental, il grandit par agrandissements successifs (« dézoom »).
  * ===================================================================== */
 
-const WORLD_W = 1280;
+const WORLD_W = 1280;          // taille du monde en mode créatif
 const WORLD_H = 760;
 const GRAVITY = 1500;          // px/s²
 const MAX_SPEED = 1500;        // vitesse max d'une bille
@@ -26,6 +28,7 @@ const HUE_STEP = 137.508;       // angle d'or : couleurs successives bien distin
 const SFX = {
   ctx: null,
   muted: false,
+  quiet: false,        // écran titre : le parcours démo tourne sans bruit
   lastTick: 0,
 
   ensure() {
@@ -37,7 +40,7 @@ const SFX = {
   },
 
   beep(freq, dur, type = 'sine', gain = 0.12, when = 0) {
-    if (this.muted || !this.ctx) return;
+    if (this.muted || this.quiet || !this.ctx) return;
     const t0 = this.ctx.currentTime + when;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -50,8 +53,29 @@ const SFX = {
     osc.stop(t0 + dur + 0.02);
   },
 
+  /* balayage de fréquence (téléportation, dézoom) */
+  sweep(f0, f1, dur, gain = 0.12, type = 'sine') {
+    if (this.muted || this.quiet || !this.ctx) return;
+    const t0 = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.8);
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g).connect(this.ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.05);
+  },
+
+  zoom()   { this.sweep(900, 140, 1.0, 0.10); this.sweep(450, 70, 1.0, 0.06, 'triangle'); },
+  buy()    { this.beep(990, 0.06, 'triangle', 0.10); this.beep(1480, 0.09, 'triangle', 0.08, 0.05); },
+  unlock() { [523, 659, 784, 1047].forEach((f, i) => this.beep(f, 0.18, 'triangle', 0.10, i * 0.08)); },
+  refuse() { this.beep(180, 0.12, 'square', 0.05); },
+
   warp() {
-    if (this.muted || !this.ctx) return;
+    if (this.muted || this.quiet || !this.ctx) return;
     const t0 = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -104,8 +128,55 @@ class Game {
     this.snapDrag = null;     // élément en cours de glisser avec l'aimant actif
     this.snapTarget = null;   // point d'accroche où il est collé {x, y}
 
+    /* mode de jeu : 'titre' (démo derrière l'écran titre), 'creatif'
+       ou 'incremental'. Les règles du mode incrémental sont dans
+       incremental.js et se branchent ici par les crochets ci-dessous. */
+    this.mode = 'creatif';
+    this.timeScale = 1;       // < 1 : ralenti (écran titre)
+    this.maxMarbles = MAX_MARBLES;
+    this.onSpawn = null;      // (bille) : réglages à la création
+    this.onCash = null;       // (bille) -> points encaissés au panier
+    this.levels = {};         // niveau par type, pour la teinte des supports
+    this.labelOf = null;      // (bille) -> texte affiché au-dessus
+
+    /* taille du monde et caméra : viewW × viewH est l'étendue affichée,
+       centrée sur le monde ; elle s'anime lors d'un agrandissement */
+    this.worldW = WORLD_W;
+    this.worldH = WORLD_H;
+    this.viewW = WORLD_W;
+    this.viewH = WORLD_H;
+    this.zoomAnim = null;
+    this.screenW = 1;
+    this.screenH = 1;
+
     /* transformation monde -> écran */
     this.view = { scale: 1, ox: 0, oy: 0 };
+  }
+
+  /* ---------------- taille du monde ---------------- */
+
+  /* change la taille du monde. Avec `animate`, tout le contenu est décalé
+     pour rester centré et la caméra recule en douceur (≈ 1 s). */
+  setWorldSize(w, h, animate) {
+    const dx = (w - this.worldW) / 2, dy = (h - this.worldH) / 2;
+    if (animate) {
+      for (const el of this.elements) { el.x += dx; el.y += dy; }
+      for (const m of this.marbles) {
+        m.x += dx; m.y += dy;
+        shiftTrail(m.trail, dx, dy);
+        if (m.lastTrailX !== undefined) { m.lastTrailX += dx; m.lastTrailY += dy; }
+      }
+      for (const tr of this.deadTrails) shiftTrail(tr.pts, dx, dy);
+      for (const fx of this.effects) { fx.x += dx; fx.y += dy; }
+      this.zoomAnim = { w0: this.viewW, h0: this.viewH, w1: w, h1: h, t: 0, dur: 1.0 };
+    } else {
+      this.zoomAnim = null;
+      this.viewW = w;
+      this.viewH = h;
+    }
+    this.worldW = w;
+    this.worldH = h;
+    this.computeView();
   }
 
   /* ---------------- gestion des éléments ---------------- */
@@ -151,21 +222,28 @@ class Game {
       +el.angle.toFixed(3), el.flip ? 1 : 0]);
   }
 
+  /* le 6e champ (optionnel) marque une pièce offerte (mode incrémental) */
   load(data) {
     this.elements = [];
     this.marbles = [];
     this.selected = null;
-    for (const [type, x, y, angle, flip] of data) {
-      if (DEFS[type]) this.addElement(type, x, y, angle || 0, !!flip);
+    for (const [type, x, y, angle, flip, free] of data) {
+      if (!DEFS[type]) continue;
+      const el = this.addElement(type, x, y, angle || 0, !!flip);
+      if (free) el.free = true;
     }
   }
 
   /* ---------------- billes ---------------- */
 
   spawnMarble(x, y, vx = 0, vy = 0) {
-    if (this.marbles.length >= MAX_MARBLES) this.retireMarble(this.marbles.shift());
+    if (this.marbles.length >= this.maxMarbles) {
+      /* mode incrémental : on ne sacrifie pas une bille déjà chargée */
+      if (this.mode === 'incremental') return null;
+      this.retireMarble(this.marbles.shift());
+    }
     const hue = Math.round((this.marbleSeq++ * HUE_STEP) % 360);
-    this.marbles.push({
+    const m = {
       x, y, vx, vy,
       r: MARBLE_R,
       color: `hsl(${hue}, 72%, 50%)`,
@@ -175,8 +253,18 @@ class Game {
       held: false,
       portalCd: 0,
       trail: [],
-    });
+      touched: new Map(),        // id de pièce -> type, une entrée par pièce touchée
+      portalPairs: new Set(),    // paires de portails déjà empruntées
+    };
+    this.marbles.push(m);
+    if (this.onSpawn) this.onSpawn(m);
     SFX.pop();
+    return m;
+  }
+
+  /* note qu'une bille a touché une pièce (une seule fois par pièce) */
+  touch(m, el) {
+    if (!m.touched.has(el.id)) m.touched.set(el.id, el.type);
   }
 
   /* conserve la trace d'une bille qui quitte le plateau */
@@ -190,7 +278,7 @@ class Game {
   dropFromLaunchers() {
     const launchers = this.elements.filter(e => e.type === 'lanceur');
     if (launchers.length === 0) {
-      this.spawnMarble(WORLD_W / 2, 30);
+      if (this.mode !== 'incremental') this.spawnMarble(this.worldW / 2, 30);
       return;
     }
     for (const el of launchers) {
@@ -216,7 +304,18 @@ class Game {
 
   /* ---------------- physique ---------------- */
 
-  step(dt) {
+  step(realDt) {
+    /* animation du dézoom (temps réel, même en pause) */
+    if (this.zoomAnim) {
+      const z = this.zoomAnim;
+      z.t = Math.min(1, z.t + realDt / z.dur);
+      const k = 1 - Math.pow(1 - z.t, 3);          // départ rapide, puis ralenti
+      this.viewW = z.w0 + (z.w1 - z.w0) * k;
+      this.viewH = z.h0 + (z.h1 - z.h0) * k;
+      if (z.t >= 1) this.zoomAnim = null;
+      this.computeView();
+    }
+    const dt = realDt * this.timeScale;
     if (this.playing) {
       if (this.autoDrop) {
         this.autoTimer += dt;
@@ -232,7 +331,7 @@ class Game {
       this.checkBells();
       this.checkScoring();
       this.recordTrails();
-      this.despawn();
+      this.despawn(dt);
     }
     /* effets visuels */
     for (const el of this.elements) if (el.ring > 0) el.ring -= dt;
@@ -311,6 +410,7 @@ class Game {
         let nx = m.x - qx, ny = m.y - qy;
         const d2 = nx * nx + ny * ny;
         if (d2 >= R * R) continue;
+        this.touch(m, seg.el);
 
         let dist = Math.sqrt(d2);
         if (dist < 1e-6) {
@@ -378,6 +478,7 @@ class Game {
         let nx = m.x - c.x, ny = m.y - c.y;
         const d2 = nx * nx + ny * ny;
         if (d2 >= R * R || d2 === 0) continue;
+        this.touch(m, c.el);
         const dist = Math.sqrt(d2);
         nx /= dist; ny /= dist;
         m.x += nx * (R - dist);
@@ -473,6 +574,9 @@ class Game {
         for (let k = 0; k < 2; k++) {
           const from = portals[i + k], to = portals[i + 1 - k];
           if (Math.hypot(m.x - from.x, m.y - from.y) < DEFS.portail.sensorR + m.r) {
+            this.touch(m, from);
+            this.touch(m, to);
+            m.portalPairs.add(Math.min(from.id, to.id) + ':' + Math.max(from.id, to.id));
             m.x = to.x;
             m.y = to.y;
             m.portalCd = 0.5;      // évite l'aller-retour instantané
@@ -489,8 +593,14 @@ class Game {
   checkBells() {
     for (const el of this.elements) {
       const sensor = DEFS[el.type].bellSensor;
-      if (!sensor || el.ring > 0) continue;
+      if (!sensor) continue;
       const c = localToWorld(el, sensor, 0);
+      /* contact : toute bille dans le capteur, même pendant que la
+         cloche sonne encore pour une autre bille */
+      for (const m of this.marbles) {
+        if (Math.hypot(m.x - c.x, m.y - c.y) < sensor.r + m.r) this.touch(m, el);
+      }
+      if (el.ring > 0) continue;
       for (const m of this.marbles) {
         if (Math.hypot(m.x - c.x, m.y - c.y) < sensor.r + m.r &&
             Math.hypot(m.vx, m.vy) > 100) {
@@ -514,10 +624,19 @@ class Game {
         if (p.x > s.x0 && p.x < s.x1 && p.y > s.y0 && p.y < s.y1 &&
             Math.hypot(m.vx, m.vy) < 120) {
           m.scored = true;
-          this.score++;
-          this.effects.push({ x: m.x, y: m.y - 20, t: 1.2, text: '+1' });
-          SFX.score();
-          if (this.onScore) this.onScore(this.score);
+          if (this.onCash) {
+            /* mode incrémental : la bille encaisse sa valeur */
+            const v = this.onCash(m);
+            m.cashT = 0.8;                 // retirée peu après (place aux suivantes)
+            this.effects.push({ x: m.x, y: m.y - 20, t: 1.2, text: '+' + formatPoints(v, true),
+              color: m.golden ? '199,140,0' : v > 0 ? '211,117,43' : '140,146,154' });
+            SFX.score();
+          } else {
+            this.score++;
+            this.effects.push({ x: m.x, y: m.y - 20, t: 1.2, text: '+1' });
+            SFX.score();
+            if (this.onScore) this.onScore(this.score);
+          }
           break;
         }
       }
@@ -538,10 +657,14 @@ class Game {
     }
   }
 
-  despawn() {
+  despawn(dt) {
     const keep = [];
     for (const m of this.marbles) {
-      if (m.held || (m.y < WORLD_H + 80 && m.x > -80 && m.x < WORLD_W + 80)) {
+      if (m.cashT !== undefined && !m.held) {
+        m.cashT -= dt;
+        if (m.cashT <= 0) { this.retireMarble(m); continue; }
+      }
+      if (m.held || (m.y < this.worldH + 80 && m.x > -80 && m.x < this.worldW + 80)) {
         keep.push(m);
       } else {
         this.retireMarble(m);
@@ -557,11 +680,19 @@ class Game {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
     this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
-    const scale = Math.min(rect.width / WORLD_W, rect.height / WORLD_H);
-    this.view.scale = scale;
-    this.view.ox = (rect.width - WORLD_W * scale) / 2;
-    this.view.oy = (rect.height - WORLD_H * scale) / 2;
+    this.screenW = rect.width;
+    this.screenH = rect.height;
     this.dpr = dpr;
+    this.computeView();
+  }
+
+  /* échelle et décalage : l'étendue affichée (viewW × viewH) tient dans
+     l'écran et reste centrée sur le centre du monde */
+  computeView() {
+    const scale = Math.min(this.screenW / this.viewW, this.screenH / this.viewH);
+    this.view.scale = scale;
+    this.view.ox = this.screenW / 2 - (this.worldW / 2) * scale;
+    this.view.oy = this.screenH / 2 - (this.worldH / 2) * scale;
   }
 
   screenToWorld(sx, sy) {
@@ -591,26 +722,32 @@ class Game {
     ctx.scale(scale, scale);
 
     /* plateau blanc quadrillé */
+    const W = this.worldW, H = this.worldH;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+    ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = 'rgba(140,150,160,0.14)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 0; x <= WORLD_W; x += 32) { ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); }
-    for (let y = 0; y <= WORLD_H; y += 32) { ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); }
+    for (let x = 0; x <= W; x += 32) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = 0; y <= H; y += 32) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
     ctx.stroke();
     ctx.strokeStyle = '#c9c4bb';
     ctx.lineWidth = 3;
-    ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
+    ctx.strokeRect(0, 0, W, H);
 
-    /* éléments */
+    /* éléments (les supports prennent la teinte du niveau du type :
+       bronze, argent, or) */
+    const baseMount = COL.mount, baseEdge = COL.mountEdge;
     for (const el of this.elements) {
+      const tier = TIER_COLORS[this.levels[el.type] || 0];
+      if (tier) { COL.mount = tier.mount; COL.mountEdge = tier.edge; }
       ctx.save();
       ctx.translate(el.x, el.y);
       ctx.rotate(el.angle);
       if (el.flip) ctx.scale(-1, 1);
       DEFS[el.type].draw(ctx, el);
       ctx.restore();
+      if (tier) { COL.mount = baseMount; COL.mountEdge = baseEdge; }
 
       if (el === this.selected) {
         ctx.save();
@@ -681,10 +818,28 @@ class Game {
       ctx.fill();
     }
 
+    /* valeur au-dessus de chaque bille (mode incrémental) */
+    if (this.labelOf) {
+      ctx.save();
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineJoin = 'round';
+      for (const m of this.marbles) {
+        const txt = this.labelOf(m);
+        if (!txt) continue;
+        ctx.strokeText(txt, m.x, m.y - m.r - 5);
+        ctx.fillStyle = m.tainted ? '#8c929a' : m.golden ? '#a87800' : '#26221f';
+        ctx.fillText(txt, m.x, m.y - m.r - 5);
+      }
+      ctx.restore();
+    }
+
     /* effets "+1" */
     for (const fx of this.effects) {
       const a = Math.min(1, fx.t);
-      ctx.fillStyle = `rgba(211,117,43,${a})`;
+      ctx.fillStyle = `rgba(${fx.color || '211,117,43'},${a})`;
       ctx.font = 'bold 22px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(fx.text, fx.x, fx.y - (1.2 - fx.t) * 34);
@@ -726,6 +881,18 @@ class Game {
     }
     return null;
   }
+}
+
+/* teinte des supports selon le niveau d'un type (0 : teinte d'origine) */
+const TIER_COLORS = [
+  null,
+  { mount: '#d99a5e', edge: '#8f5a2a' },   // bronze
+  { mount: '#f3f6f9', edge: '#6f7b8a' },   // argent
+  { mount: '#f6c945', edge: '#a77f0f' },   // or
+];
+
+function shiftTrail(pts, dx, dy) {
+  for (const p of pts) if (p) { p[0] += dx; p[1] += dy; }
 }
 
 /* trace une trajectoire ; les entrées null coupent le trait
